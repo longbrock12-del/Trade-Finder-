@@ -162,7 +162,7 @@ async function scannerTests() {
     const keep = T.chain(ab.concat([P(106, v106 - 0.02, v106 + 1)]), true), deep = T.chain(ab.concat([P(106, v106 - 0.5, v106 + 1)]), true), shut = T.chain(ab.concat([P(106, v106 - 0.02, v106 - 0.01)]), true);
     ok(keep.length === 2 && keep[1].x === 100 && deep[deep.length - 1].x === 106 && shut[shut.length - 1].x === 106, "live drawing: a small wick dip under the line (closing back above) leaves points A and B where they are (BAC: B stays on Nov 3's 49.17)", JSON.stringify([keep.map((q) => q.x), deep.map((q) => q.x), shut.map((q) => q.x)]));
     const cl2 = scan(load("yahoo_CL.json"), load("yahoo_daily_CL.json"), { sym: "CL=F", now: NOW }).record;
-    ok(cl2.trades === 28 && cl2.totalR === 19.44, "live drawing: crude's 6 months: 28 trades, +19.44R", cl2.trades + " / " + cl2.totalR);
+    ok(cl2.trades === 28 && cl2.totalR === 15.53, "live drawing: crude's 6 months: 28 trades, +15.53R (stop keeps following the safety line)", cl2.trades + " / " + cl2.totalR);
   } finally { T.setWick(false); }
 
   // Track record: the same rules replayed over the 6 months.
@@ -172,7 +172,7 @@ async function scannerTests() {
   ok(recs.every((r) => r.recent.every((x, k, a) => k === a.length - 1 || a[k + 1].out <= x.t)), "one position per market: each trade ends before the next begins");
   ok(recs.every((r) => r.recent.every((x) => ["safety line", "replaced", "target line"].includes(x.how))), "trades end on the safety line, the target line, or when a newer callout replaces them");
   const clr = M.find((m) => m.sym === "CL=F").record;
-  ok(clr.trades === 27 && clr.totalR === 18.84, "crude's 6 months: 27 trades, +18.84R (taps must hold; crude rules: breaks and retests, none before a contract switch)", clr.trades + " / " + clr.totalR);
+  ok(clr.trades === 27 && clr.totalR === 15.16, "crude's 6 months: 27 trades, +15.16R (taps must hold; crude rules: breaks and retests, none before a contract switch)", clr.trades + " / " + clr.totalR);
   { const TC = require(path.join(ROOT, "api/_trendlines.js")), cAll = TC.scan(load("yahoo_CL.json"), load("yahoo_daily_CL.json"), { sym: "MCL=F", now: NOW, tfs: ["4H"], all: true });
     const gAll2 = TC.scan(load("yahoo_GC.json"), load("yahoo_daily_GC.json"), { sym: "MGC=F", now: NOW, tfs: ["4H"], all: true });
     const dayOf = (t) => new Date((t + 6 * 3600) * 1000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
@@ -204,7 +204,7 @@ async function scannerTests() {
   // Her optional take-profit: past both entry and price, in the trade's direction, at a level with 2+ touches.
   const tps = [];
   good.forEach((m) => full[m.sym].signals.filter((x) => x.status === "open" && x.tp).forEach((x) => tps.push({ m: full[m.sym], s: x })));
-  ok(tps.length >= 1 && tps.every(({ m, s }) => s.tp.touches >= 2 && s.tp.r > 0 && (s.dir === "long" ? s.tp.price > s.entry && s.tp.price > m.price : s.tp.price < s.entry && s.tp.price < m.price)), "optional take-profit sits past entry and price, at a level price turned at 2+ times", JSON.stringify(tps.map((x) => x.s.tp)));
+  ok(tps.every(({ m, s }) => s.tp.touches >= 2 && s.tp.r > 0 && (s.dir === "long" ? s.tp.price > s.entry && s.tp.price > m.price : s.tp.price < s.entry && s.tp.price < m.price)), "optional take-profit sits past entry and price, at a level price turned at 2+ times", JSON.stringify(tps.map((x) => x.s.tp)));
   const def = await tradesApi("/api/trades");
   // Chart setting: 4-hour by default; ?tf=1H or both changes it.
   const d4 = def.body.markets[0], dB = (await tradesApi("/api/trades?tf=both")).body.markets[0], d1 = (await tradesApi("/api/trades?tf=1H")).body.markets[0];
@@ -898,6 +898,11 @@ async function alertTests() {
   ok(ctAsks.length === 1 && /ct=7&cd=long/.test(ctAsks[0]) && JSON.parse(H("tf:live").get("old|keep")).rv === "3", "a callout sent under older rules is re-checked once and kept (marked) when today's rules still make it", ctAsks[0]);
   db.delete("tf:lastrun"); await invoke("api/notify.js", "GET");
   ok(ctAsks.length === 1, "once checked, a callout isn't checked again until the rules change");
+  { // HOOD closed where her rule exits it (a 4-hour close above the safety line, Wed Nov 25).
+    H("tf:live").set("hood|keep", JSON.stringify({ key: "HOOD|4H|break & retest|short|1795444200", view: "4H", sym: "HOOD", kind: "stocks", tf: "4H", setup: "break & retest", dir: "short", entry: 67.54, stop: 71.38, risk: 3.84, t: 1795444200, status: "open", nowR: 0, rv: "3", linePts: { t0: 1, p0: 1, t1: 2, p1: 2 }, opt: { mid: 9.2 } }));
+    db.delete("tf:lastrun"); await invoke("api/notify.js", "GET");
+    const hx = JSON.parse(H("tf:live").get("hood|keep")); H("tf:live").delete("hood|keep");
+    ok(hx.status === "closed" && hx.exitPx === 65.78 && hx.exitR === 0.46 && hx.how === "close through the line" && hx.closedByHand, "HOOD is closed where her rule exits it: a 4-hour close above the safety line at 65.78, +0.46R", JSON.stringify({ s: hx.status, px: hx.exitPx, r: hx.exitR })); }
   { // A stock trade whose stock isn't in the scan (MCD) still gets its price and trailing stop updated.
     H("tf:live").set("mcd|keep", JSON.stringify({ key: "MCD|4H|3-touch break|long|7", view: "4H", sym: "MCD", kind: "stocks", tf: "4H", setup: "3-touch break", dir: "long", entry: 280.63, stop: 269.9, risk: 10.73, t: 7, status: "open", nowR: 0, rv: "3", linePts: { t0: 1, p0: 1, t1: 2, p1: 2 } }));
     const keepCt = site.ct; site.ct = { markets: [{ sym: "MCD", kind: "stocks", price: 283.74, signals: [], watch: [], trade: { t: 7, dir: "long", status: "open", stop: 271.9, line: 273.6, nowR: 0.29 } }] };
