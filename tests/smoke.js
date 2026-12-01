@@ -898,6 +898,12 @@ async function alertTests() {
   ok(ctAsks.length === 1 && /ct=7&cd=long/.test(ctAsks[0]) && JSON.parse(H("tf:live").get("old|keep")).rv === "3", "a callout sent under older rules is re-checked once and kept (marked) when today's rules still make it", ctAsks[0]);
   db.delete("tf:lastrun"); await invoke("api/notify.js", "GET");
   ok(ctAsks.length === 1, "once checked, a callout isn't checked again until the rules change");
+  { // A stop hit in the middle of a 4-hour candle closes the trade right away, at the stop (MCD, Dec 1).
+    H("tf:live").set("mcd2|keep", JSON.stringify({ key: "MCD|4H|3-touch break|long|9", view: "4H", sym: "MCD", kind: "stocks", tf: "4H", setup: "3-touch break", dir: "long", entry: 280.63, stop: 269.9, risk: 11.37, t: 9, status: "open", nowR: 0, rv: "3", linePts: { t0: 1, p0: 1, t1: 2, p1: 2 }, opt: { mid: 11 } }));
+    const keepCt = site.ct; site.ct = { markets: [{ sym: "MCD", kind: "stocks", price: 271.72, signals: [], watch: [], trade: { t: 9, dir: "long", status: "open", stop: 273.74, line: 275.78, nowR: -0.79 } }] };
+    db.delete("tf:lastrun"); pushed.length = 0; await invoke("api/notify.js", "GET"); site.ct = keepCt;
+    const mx = JSON.parse(H("tf:live").get("mcd2|keep")); H("tf:live").delete("mcd2|keep");
+    ok(mx.status === "closed" && mx.how === "stop order" && mx.exitPx === 273.74 && mx.exitR === -0.61, "a stop hit mid-candle closes the trade right away, at the stop (MCD: 273.74, -0.61R)", JSON.stringify({ s: mx.status, px: mx.exitPx, r: mx.exitR })); }
   { // HOOD closed where her rule exits it (a 4-hour close above the safety line, Wed Nov 25).
     H("tf:live").set("hood|keep", JSON.stringify({ key: "HOOD|4H|break & retest|short|1795444200", view: "4H", sym: "HOOD", kind: "stocks", tf: "4H", setup: "break & retest", dir: "short", entry: 67.54, stop: 71.38, risk: 3.84, t: 1795444200, status: "open", nowR: 0, rv: "3", linePts: { t0: 1, p0: 1, t1: 2, p1: 2 }, opt: { mid: 9.2 } }));
     db.delete("tf:lastrun"); await invoke("api/notify.js", "GET");

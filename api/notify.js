@@ -217,6 +217,19 @@ module.exports = async function handler(req, res) {
       const seen = x.seen || (x.at ? x.at / 1000 : x.t), nowS = Date.now() / 1000;
       const retro = s && s.status === "closed" && s.exitT != null && s.exitT < seen - 4 * 3600;
       const newer = (m.signals || []).some((q) => q.t > x.t && q.status !== "no-safety");
+      // 0. The stop order fills the moment price reaches it, not when the 4-hour candle closes (MCD hit its 273.74 stop
+      //    mid-candle on Dec 1). The replay only uses finished candles, so check the live price against the stop here.
+      {
+        const stopLv = s && s.status === "open" && s.stop != null ? s.stop : x.stopLive != null ? x.stopLive : x.stopNow != null ? x.stopNow : x.stop;
+        if (!retro && !(s && s.status === "closed") && m.price > 0 && stopLv != null && sign * (m.price - stopLv) <= 0) {
+          const r = Math.round(((sign * (stopLv - x.entry)) / x.risk) * 100) / 100;
+          Object.assign(x, { status: "closed", exitR: r, exitPx: stopLv, closedAt: Date.now(), how: "stop order" });
+          delete x.held;
+          exits += await sendAll(toView, { title: "Exit " + name + ": " + R1(r), tag: "exit-" + x.key, url: "/", body: "Stop order hit at " + stopLv + " (price " + m.price + "). Trade over: " + R1(r) + "." });
+          await S.hsetJSON("tf:live", lk, x);
+          continue;
+        }
+      }
       // 1. Crude: she gets out before the contract switches. Close the trade the day before the front contract's
       //    last trading day, at today's price, and tell the phone.
       if (/^M?CL=F$/.test(x.sym)) {
