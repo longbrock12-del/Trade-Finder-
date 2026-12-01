@@ -199,6 +199,13 @@ function ptsHtml(L, d, tf) {
 // Watch-list boxes: the line's points A and B in one small block.
 const drawNote = (L, d, tf) => (L && L.t0 ? '<div class="wl3 mu" style="font-size:12px;line-height:1.45">Draw it: ' + ptsHtml(L, d, tf) + "</div>" : "");
 const sameLn = (a, b) => !!(a && b && a.t0 === b.t0 && a.t1 === b.t1);
+// Getting in late: the callout's entry is the signal candle's close, but you'd pay today's price. Shows that price
+// and the real risk from it to the stop (the site's record keeps the original entry).
+function lateEntry(m, s, d) {
+  if (!canEnter(s) || !(m.price > 0) || s.stop == null || !s.risk || Math.abs(m.price - s.entry) < 0.05 * s.risk) return "";
+  const risk = Math.abs(m.price - s.stop);
+  return '<small class="sub" style="color:var(--warn)">Now ' + num(m.price, d) + " · risk " + num(risk, d) + " (" + (risk / s.risk).toFixed(1) + "× the callout's)</small>";
+}
 // The entry candle, by the time it opened (how TradingView labels candles): "Mon, Nov 9, 4:00 PM 4H candle".
 const entryCandle = (t, tf) => '<small class="sub">' + etFmt.format(new Date(t * 1000)) + " CT " + esc(tf || "4H") + " candle</small>";
 const ago = (t) => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 60 ? m + "m ago" : m < 1440 * 2 ? Math.round(m / 60) + "h ago" : Math.round(m / 1440) + "d ago"; };
@@ -640,7 +647,7 @@ function card(m, s) {
   const why = (s.setup === "bounce" ? "Tagged" : s.setup === "break & retest" ? "Broke, then retested," : "Broke") + " a " + lineWord + " <b>" + esc(s.lineTF) + "</b> line (from " + dateOf(s.lineFrom) + ") on the " + TFNAME[s.tf] + " chart · " + when(s.t) +
     (s.replaced ? " · replaced " + s.replaced + " older callout" + (s.replaced > 1 ? "s" : "") : "");
   return '<article class="c cl" tabindex="0" data-k="' + esc(k) + '" aria-expanded="true">' + head + status + infoLine(m, true) +
-    '<div class="gr"><div><small>Entry</small>' + num(s.entry, d) + entryCandle(s.t, s.tf) + "</div><div><small>" + (open ? "Stop now" : "Stop order") + "</small>" + num(s.stop, d) + "</div>" +
+    '<div class="gr"><div><small>Entry</small>' + num(s.entry, d) + entryCandle(s.t, s.tf) + lateEntry(m, s, d) + "</div><div><small>" + (open ? "Stop now" : "Stop order") + "</small>" + num(s.stop, d) + "</div>" +
     "<div><small>Risk</small>" + num(s.risk, d) + (pv && s.risk != null ? dol(perC(s.risk) + " / micro") : "") + "</div><div><small>" + (open ? "Now" : s.status === "closed" ? "Result" : "—") + "</small>" +
     (res != null ? '<span class="' + (res >= 0 ? "ok" : "bad") + '">' + signR(res) + "</span>" + (pv && s.risk != null ? dol((res >= 0 ? "+" : "−") + perC(res * s.risk) + " / micro") : "") : "—") + "</div></div>" +
     sizeLine(m, s) + warns +

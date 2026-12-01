@@ -25,4 +25,18 @@ function secsToOpen(isOpen, ms = Date.now()) {
   for (let k = 0; k <= 72 * 4; k++) if (isOpen(ms + k * 900000)) return Math.max(600, k * 900);
   return 72 * 3600;
 }
-module.exports = { ny, stocksOpen, futuresOpen, stockCandle, weekend, secsToOpen };
+// How many 4-hour candles open after time a and up to time b (seconds): stocks at 9:30 AM and 1:30 PM on weekdays,
+// futures at 6 PM, 10 PM, 2 AM, 6 AM, 10 AM and 2 PM while they trade. Lets a saved trendline be carried forward
+// candle by candle without the chart (holidays aside).
+function candlesBetween(a, b, isFuture) {
+  if (!(a > 0) || !(b > 0) || a === b) return 0;
+  if (b < a) return -candlesBetween(b, a, isFuture);
+  let n = 0;
+  for (let t = Math.ceil(a / 1800) * 1800; t <= b; t += 1800) {
+    if (t === a) continue;
+    const ms = t * 1000, x = ny(ms);
+    if (isFuture ? [1080, 1320, 120, 360, 600, 840].includes(x.mins) && futuresOpen(ms) : x.wd >= 1 && x.wd <= 5 && (x.mins === 570 || x.mins === 810)) n++;
+  }
+  return n;
+}
+module.exports = { ny, stocksOpen, futuresOpen, stockCandle, weekend, secsToOpen, candlesBetween };

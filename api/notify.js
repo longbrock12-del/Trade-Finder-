@@ -72,10 +72,15 @@ module.exports = async function handler(req, res) {
     };
     let notified = 0, alerted = 0;
     // 1 + 3: new callouts you can get into now -> alert, and start tracking them.
+    // Focus: stock callouts are only recorded (and alerted) for stocks in some phone's Focus list, so the Live record
+    // only counts trades you were actually told about. No phones, or a phone without a list: every stock counts.
+    const lists = Object.values(subs).map((x) => (x.prefs && x.prefs.focus && Array.isArray(x.prefs.focus.stocks) ? x.prefs.focus.stocks : null));
+    const focusAll = !lists.length || lists.some((l) => !l), focusSet = new Set(lists.flat().filter(Boolean));
     for (const tf of tfs) {
       for (const m of byTf[tf]) {
         for (const s of m.signals || []) {
           if (s.status !== "open" || s.liveThrough || s.nowR == null || s.nowR > ENTER_R || now - s.t > FRESH) continue;
+          if (m.kind === "stocks" && !focusAll && !focusSet.has(m.sym)) continue; // not a Focus stock: not recorded
           const k = keyOf(m, s);
           if (!(await S.one("SADD", "tf:sent:" + tf, k))) continue; // already sent
           // Stocks: save the option contract the site would suggest right now (price, delta, daily time decay,
@@ -256,7 +261,20 @@ module.exports = async function handler(req, res) {
       } else if (x.earnings) delete x.earnings;
       if (retro || (x.held && !(s && s.status === "open")) || (!s && !newer)) {
         x.held = true;
-        const stopH = x.stopLive != null ? x.stopLive : x.stopNow != null ? x.stopNow : x.stop, tgH = x.target && x.target.price;
+        // A held trade still trails along its own safety line (carried forward candle by candle from its two saved
+        // points) and takes profit at the next support/resistance level that's 0.5R+ past entry, like any other trade.
+        // (BAC's stop sat frozen and its target was a stale Monthly line.)
+        const fut = x.kind === "futures", sp = x.safetyPts;
+        let stopH = x.stopLive != null ? x.stopLive : x.stopNow != null ? x.stopNow : x.stop, tgH = x.target && x.target.price;
+        if (sp && sp.t1 > sp.t0) {
+          const per = HR.candlesBetween(sp.t0, sp.t1, fut), slope = per > 0 ? (sp.p1 - sp.p0) / per : 0;
+          const at = (t) => sp.p1 + slope * HR.candlesBetween(sp.t1, t, fut), room = Math.abs(x.stop - at(x.t));
+          const lineNow = at(nowS), trail = Math.round((lineNow - sign * room) * 10000) / 10000;
+          if (room < 3 * x.risk && (sign > 0 ? trail > stopH : trail < stopH)) { stopH = trail; x.stopLive = trail; }
+          x.line = Math.round(lineNow * 10000) / 10000;
+        }
+        const lvAhead = (x.levels || []).filter((v) => v.n >= 4 && sign * (v.p - x.entry) >= 0.5 * x.risk && sign * (v.p - m.price) > 0).sort((p, q) => sign * (p.p - q.p))[0];
+        if (lvAhead && (tgH == null || sign * (lvAhead.p - tgH) < 0)) { tgH = lvAhead.p; x.target = { price: lvAhead.p, tf: "S/R", touches: lvAhead.n, r: Math.round((sign * (lvAhead.p - x.entry) / x.risk) * 10) / 10 }; }
         const hitStop = stopH != null && sign * (m.price - stopH) <= 0, hitTg = tgH != null && sign * (m.price - tgH) >= 0;
         if (hitStop || hitTg) {
           const px = hitStop ? stopH : tgH, r = Math.round(((sign * (px - x.entry)) / x.risk) * 100) / 100;

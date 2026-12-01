@@ -898,6 +898,15 @@ async function alertTests() {
   ok(ctAsks.length === 1 && /ct=7&cd=long/.test(ctAsks[0]) && JSON.parse(H("tf:live").get("old|keep")).rv === "3", "a callout sent under older rules is re-checked once and kept (marked) when today's rules still make it", ctAsks[0]);
   db.delete("tf:lastrun"); await invoke("api/notify.js", "GET");
   ok(ctAsks.length === 1, "once checked, a callout isn't checked again until the rules change");
+  { // A held trade (its replay disagrees with what happened live) still trails along its saved safety line and
+    // takes profit at the next S/R level 0.5R+ past entry, instead of a frozen stop and a stale target.
+    const T5 = NOW - 5 * 86400;
+    H("tf:live").set("held|keep", JSON.stringify({ key: "MGC=F|4H|break|long|" + T5, view: "4H", sym: "MGC=F", kind: "futures", tf: "4H", setup: "break", dir: "long", entry: 1995, stop: 1975, risk: 20, t: T5, status: "open", nowR: 0, rv: "3", held: true,
+      linePts: { t0: 1, p0: 1, t1: 2, p1: 2 }, safetyPts: { t0: NOW - 10 * 86400, p0: 1970, t1: T5, p1: 1980 }, target: { price: 2400, tf: "Monthly" }, levels: [{ p: 2150, n: 5, side: "R" }] }));
+    const keepS = site; site = { trades: { markets: [mk(2100, null)] } };
+    db.delete("tf:lastrun"); await invoke("api/notify.js", "GET"); site = keepS;
+    const hx = JSON.parse(H("tf:live").get("held|keep")); H("tf:live").delete("held|keep");
+    ok(hx.status === "open" && hx.stopLive > 1975 && hx.line > 1980 && hx.target.tf === "S/R" && hx.target.price === 2150, "a held trade keeps trailing along its saved safety line and takes profit at the next S/R level", JSON.stringify({ stop: hx.stopLive, line: hx.line, t: hx.target })); }
   { // A stop hit in the middle of a 4-hour candle closes the trade right away, at the stop (MCD, Dec 1).
     H("tf:live").set("mcd2|keep", JSON.stringify({ key: "MCD|4H|3-touch break|long|9", view: "4H", sym: "MCD", kind: "stocks", tf: "4H", setup: "3-touch break", dir: "long", entry: 280.63, stop: 269.9, risk: 11.37, t: 9, status: "open", nowR: 0, rv: "3", linePts: { t0: 1, p0: 1, t1: 2, p1: 2 }, opt: { mid: 11 } }));
     const keepCt = site.ct; site.ct = { markets: [{ sym: "MCD", kind: "stocks", price: 271.72, signals: [], watch: [], trade: { t: 9, dir: "long", status: "open", stop: 273.74, line: 275.78, nowR: -0.79 } }] };
@@ -991,6 +1000,13 @@ async function alertTests() {
     db.delete("tf:lastrun"); pushed.length = 0; await invoke2("api/notify.js", "GET", nov19);
     ok(!pushed.map((x) => open(x.body)).some((m) => /Earnings soon/.test(m.title)), "the earnings warning is sent only once");
     H("tf:live").delete(KC); H("tf:live").delete(KS); site = keep; delete global.__earn; }
+  { // Focus: a stock callout outside every phone's Focus list isn't recorded (the Live record only counts what you were told).
+    const subs = H("tf:subs"), ep = [...subs.keys()][0], sub0 = subs.get(ep), su = JSON.parse(sub0);
+    su.prefs = { ...su.prefs, focus: { stocks: ["AAPL"] } }; subs.set(ep, JSON.stringify(su));
+    const fSig = { tf: "4H", setup: "break", grade: "A+", dir: "long", entry: 50, stop0: 49, stop: 49, risk: 1, t: NOW - 1800, status: "open", nowR: 0.1 };
+    const keepS = site; site = { scan: { markets: [{ sym: "QQZ", kind: "stocks", price: 50.1, signals: [fSig], watch: [] }] } };
+    db.delete("tf:lastrun"); await invoke("api/notify.js", "GET"); site = keepS; subs.set(ep, sub0);
+    ok(![...H("tf:live").values()].some((v) => JSON.parse(v).sym === "QQZ"), "Focus: a stock callout outside your Focus list isn't recorded in the Live record"); }
   { const stSig = { tf: "4H", setup: "break & retest", grade: "A+", dir: "long", entry: 100, stop0: 98, stop: 98, risk: 2, t: NOW - 1800, status: "open", nowR: 0.1, target: { price: 105, tf: "Daily", r: 2.5 } };
     const keepSite = site; site = { scan: { markets: [{ sym: "XYZ", kind: "stocks", price: 100.2, signals: [stSig], watch: [] }] }, options: { price: 100.1, contracts: [{ contract: "XYZ261218C00100000", type: "call", strike: 100, expiry: "2026-12-18", dte: 31, mid: 4, delta: 0.6, gamma: 0.05, theta: -0.06, iv: 30, spreadPct: 3, atStop: 2.9 }] } };
     db.delete("tf:lastrun"); await invoke("api/notify.js", "GET"); const keepSite2 = site; site = keepSite;
@@ -1065,6 +1081,8 @@ async function alertPageTests(browser, body, scanBody, pushBody) {
   { const late = await page.evaluate(() => { const x = { kind: "stocks", sym: "HOOD", dir: "short", entry: 72, t: 0, opt: { type: "put", strike: 70, expiry: "2027-01-15", mid: 4, delta: -0.6, gamma: 0, theta: 0, spreadPct: 0, atStop: 2, price: 69, late: Date.now() } };
       return [optEst(x, 69).total, optName(x)]; });
     ok(Math.abs(late[0]) < 0.01 && /looked up .*, stock at 69\.00/.test(late[1]), "a contract looked up after the callout counts from its own quote (no move yet at that price) and says when", JSON.stringify(late)); }
+  { const le = await page.evaluate(() => lateEntry({ price: 164.88 }, { status: "open", nowR: 0.19, t: Math.floor(Date.now() / 1000) - 3600, entry: 161.83, stop: 146.2, risk: 15.63 }, 2).replace(/<[^>]+>/g, ""));
+    ok(le === "Now 164.88 · risk 18.68 (1.2× the callout's)", "getting in late: the entry box shows today's price and the real risk from it", le); }
   const oe = await page.evaluate(() => optEst({ entry: 100, t: 0, closedAt: 3 * 86400 * 1000, opt: { mid: 4, delta: 0.6, gamma: 0.05, theta: -0.06, spreadPct: 3, atStop: 2.9 } }, 103));
   ok(oe && Math.abs(oe.move - (0.6 * 3 + 0.5 * 0.05 * 9) / 1.1) < 1e-6 && Math.abs(oe.decay + (0.06 * 3) / 1.1) < 1e-6 && Math.abs(oe.spread + 0.12 / 1.1) < 1e-6 && Math.abs(oe.total - (oe.move + oe.decay + oe.spread)) < 1e-6, "stock option estimate: the move (delta, gamma) minus time decay for the days held and the spread, as account % at 1% risk", JSON.stringify(oe));
   const box = page.locator(".ofold");
