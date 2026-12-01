@@ -906,7 +906,7 @@ async function alertTests() {
     const keepS = site; site = { trades: { markets: [mk(2100, null)] } };
     db.delete("tf:lastrun"); await invoke("api/notify.js", "GET"); site = keepS;
     const hx = JSON.parse(H("tf:live").get("held|keep")); H("tf:live").delete("held|keep");
-    ok(hx.status === "open" && hx.stopLive > 1975 && hx.line > 1980 && hx.target.tf === "S/R" && hx.target.price === 2150, "a held trade keeps trailing along its saved safety line and takes profit at the next S/R level", JSON.stringify({ stop: hx.stopLive, line: hx.line, t: hx.target })); }
+    ok(hx.status === "open" && hx.stopLive > 1975 && hx.line > 1980 && hx.target.tf === "Monthly", "a held trade keeps trailing along its saved safety line (no new take-profit cutting it short)", JSON.stringify({ stop: hx.stopLive, line: hx.line, t: hx.target })); }
   { // A stop hit in the middle of a 4-hour candle closes the trade right away, at the stop (MCD, Dec 1).
     H("tf:live").set("mcd2|keep", JSON.stringify({ key: "MCD|4H|3-touch break|long|9", view: "4H", sym: "MCD", kind: "stocks", tf: "4H", setup: "3-touch break", dir: "long", entry: 280.63, stop: 269.9, risk: 11.37, t: 9, status: "open", nowR: 0, rv: "3", linePts: { t0: 1, p0: 1, t1: 2, p1: 2 }, opt: { mid: 11 } }));
     const keepCt = site.ct; site.ct = { markets: [{ sym: "MCD", kind: "stocks", price: 271.72, signals: [], watch: [], trade: { t: 9, dir: "long", status: "open", stop: 273.74, line: 275.78, nowR: -0.79 } }] };

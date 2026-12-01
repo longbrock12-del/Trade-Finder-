@@ -262,8 +262,7 @@ module.exports = async function handler(req, res) {
       if (retro || (x.held && !(s && s.status === "open")) || (!s && !newer)) {
         x.held = true;
         // A held trade still trails along its own safety line (carried forward candle by candle from its two saved
-        // points) and takes profit at the next support/resistance level that's 0.5R+ past entry, like any other trade.
-        // (BAC's stop sat frozen and its target was a stale Monthly line.)
+        // points), so the stop follows the trade and lets a winner run (BAC's stop sat frozen). No new take-profit is added.
         const fut = x.kind === "futures", sp = x.safetyPts;
         let stopH = x.stopLive != null ? x.stopLive : x.stopNow != null ? x.stopNow : x.stop, tgH = x.target && x.target.price;
         if (sp && sp.t1 > sp.t0) {
@@ -273,8 +272,6 @@ module.exports = async function handler(req, res) {
           if (room < 3 * x.risk && (sign > 0 ? trail > stopH : trail < stopH)) { stopH = trail; x.stopLive = trail; }
           x.line = Math.round(lineNow * 10000) / 10000;
         }
-        const lvAhead = (x.levels || []).filter((v) => v.n >= 4 && sign * (v.p - x.entry) >= 0.5 * x.risk && sign * (v.p - m.price) > 0).sort((p, q) => sign * (p.p - q.p))[0];
-        if (lvAhead && (tgH == null || sign * (lvAhead.p - tgH) < 0)) { tgH = lvAhead.p; x.target = { price: lvAhead.p, tf: "S/R", touches: lvAhead.n, r: Math.round((sign * (lvAhead.p - x.entry) / x.risk) * 10) / 10 }; }
         const hitStop = stopH != null && sign * (m.price - stopH) <= 0, hitTg = tgH != null && sign * (m.price - tgH) >= 0;
         if (hitStop || hitTg) {
           const px = hitStop ? stopH : tgH, r = Math.round(((sign * (px - x.entry)) / x.risk) * 100) / 100;
