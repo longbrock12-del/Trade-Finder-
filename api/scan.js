@@ -5,7 +5,7 @@
 const { scan } = require("./_trendlines.js");
 const { both, chartsFrom } = require("./trades.js");
 const ST = require("./_store.js"), HRS = require("./_hours.js");
-const WEEK = 7 * 86400;
+const WEEK = 8 * 86400; // a little over a week: the GitHub job refreshes it every Sunday
 
 const UNIVERSE = [
   // ETFs

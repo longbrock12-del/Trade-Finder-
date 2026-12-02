@@ -109,7 +109,7 @@ async function handler(req, res) {
     } catch (e) { return { sym, error: e.message || "failed" }; } }));
     if (test) return send(res, 200, 1800, { at: Date.now(), years: 2, test: { roll, exit: exit || "live", ...(tmin != null ? { tmin } : {}), ...(cost != null ? { cost } : {}), split, real }, markets: out });
     const ok = out.filter((x) => x.record).length, body = { at: Date.now(), years: 2, markets: out };
-    if (k2 && ok === out.length && ST.config()) { try { await ST.one("SET", k2, JSON.stringify(body), "EX", String(7 * 86400)); } catch (e) { /* still send it */ } }
+    if (k2 && ok === out.length && ST.config()) { try { await ST.one("SET", k2, JSON.stringify(body), "EX", String(8 * 86400)); } catch (e) { /* still send it */ } }
     return send(res, ok ? 200 : 502, ok === out.length ? 86400 : ok ? 1800 : 0, body);
   }
   const sp = new URL(req.url, "http://x").searchParams, one = list.length === 1;

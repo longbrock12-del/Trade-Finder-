@@ -459,6 +459,8 @@ async function optionsTests() {
     const l1 = await tcall("/api/trades?s=AAPL&tf=4H&look=1"), n1 = yahoo, l2 = await tcall("/api/trades?s=AAPL&tf=4H&look=1");
     delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN; global.fetch = saved;
     ok(l1.status === 200 && l2.status === 200 && n1 > 0 && yahoo === n1 && l2.body.markets[0].sym === "AAPL", "saving CPU: a repeat Look up comes from the database (no rescan)", "Yahoo fetches " + n1 + " then " + yahoo); }
+  { const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/stats.yml"), "utf8"), sc = fs.readFileSync(path.join(ROOT, "scripts/stats2y.js"), "utf8");
+    ok(/workflow_dispatch/.test(wf) && /secrets\.KV_REST_API_URL/.test(wf) && /secrets\.KV_REST_API_TOKEN/.test(wf) && /scripts\/stats2y\.js/.test(wf) && /scan\?stats=1/.test(sc) && /trades\?stats=1/.test(sc), "saving CPU: the 2-year numbers are worked out weekly on GitHub Actions and saved to the database"); }
   { const vj = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8"));
     ok(/git diff --quiet HEAD\^ HEAD/.test(vj.ignoreCommand || "") && /exclude\)tests/.test(vj.ignoreCommand) && vj.functions && vj.functions["api/scan.js"], "saving CPU: Vercel skips rebuilding when only tests or notes change (vercel.json kept)"); }
   { // Cboe down: the options API falls back to Nasdaq's chain.
