@@ -120,6 +120,12 @@ async function handler(req, res) {
   // many page loads don't rescan.
   const H = require("./_hours.js"), fk = !q && !tradeAt && !watchCharts && !lookup ? "tf:cache:fut:" + tfs.join(",") + ":" + (H.futuresOpen() ? "open" : "closed") : null;
   if (fk && ST.config()) { try { const v = await ST.one("GET", fk); if (v) return send(res, 200, H.futuresOpen() ? 300 : 3600, JSON.parse(v)); } catch (e) { /* scan below */ } }
+  // One symbol (Look up, a watch chart, a tracked trade's chart): kept too, 15 minutes while its market trades
+  // (5 for futures), and until it opens again while it's closed, so repeat look-ups and refreshes cost nothing.
+  const fut1 = one && /=F$/.test(list[0]), open1 = fut1 ? H.futuresOpen() : H.stocksOpen();
+  const ok1 = one && q ? "tf:cache:one:" + list[0] + ":" + tfs.join(",") + ":" + (lookup ? "L" : "") + (watchCharts ? "W" : "") + (tradeAt ? tradeAt.t + tradeAt.dir : "") + ":" + (open1 ? "open" : "closed") : null;
+  const ttl1 = open1 ? (fut1 ? 300 : 900) : H.secsToOpen(fut1 ? H.futuresOpen : H.stocksOpen);
+  if (ok1 && ST.config()) { try { const v = await ST.one("GET", ok1); if (v) return send(res, 200, open1 ? 300 : 3600, JSON.parse(v)); } catch (e) { /* scan below */ } }
   const markets = await Promise.all(list.map(async (sym) => {
     try {
       // A micro's support/resistance levels use its full-size contract's 10 years of daily candles.
@@ -130,6 +136,7 @@ async function handler(req, res) {
   const okCount = markets.filter((m) => !m.error).length;
   // Cached 5 minutes while futures trade (or for stock look-ups), 1 hour over the weekend and daily break.
   const body = { at: Date.now(), markets };
+  if (ok1 && okCount === 1 && ST.config()) { try { await ST.one("SET", ok1, JSON.stringify(body), "EX", String(ttl1)); } catch (e) { /* still send it */ } }
   if (fk && okCount === markets.length && ST.config()) { try { await ST.one("SET", fk, JSON.stringify(body), "EX", String(H.futuresOpen() ? 300 : H.secsToOpen(H.futuresOpen))); } catch (e) { /* still send it */ } }
   send(res, okCount ? 200 : 502, !okCount ? 0 : markets.every((m) => /=F$/.test(m.sym)) && !H.futuresOpen() ? 3600 : 300, body);
 }

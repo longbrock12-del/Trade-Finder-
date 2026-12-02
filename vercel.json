@@ -10,5 +10,6 @@
     "api/trades.js": {
       "maxDuration": 60
     }
-  }
+  },
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- . ':(exclude)tests' ':(exclude)*.md' ':(exclude).github'"
 }

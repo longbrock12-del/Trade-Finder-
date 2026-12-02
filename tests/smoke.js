@@ -440,6 +440,27 @@ async function optionsTests() {
   ok(a.status === 200 && a.body.contracts.length === 1, "options API returns the best contract");
   ok(f.status === 400 && /futures/.test(f.body.error), "options API turns away futures");
   ok(z.status === 404 && /No listed options/.test(z.body.error), "options API explains a stock with no options");
+  { // Saving CPU: the same option request within 15 minutes is answered from the database (no new chain).
+    const kv = new Map(); let chains = 0;
+    global.fetch = async (u, o) => { u = String(u);
+      if (u.startsWith("https://kv.test/pipeline")) { const out = JSON.parse(o.body).map(([c, k, v]) => ({ result: c === "GET" ? (kv.has(k) ? kv.get(k) : null) : (kv.set(k, v), "OK") })); return { ok: true, status: 200, json: async () => out }; }
+      chains++; if (/cboe/.test(u)) throw new Error("blocked"); return { ok: true, status: 200, json: async () => load("nasdaq_HOOD.json") }; };
+    process.env.KV_REST_API_URL = "https://kv.test"; process.env.KV_REST_API_TOKEN = "t"; Date.now = () => Date.UTC(2026, 10, 25, 20);
+    const c1 = await call("/api/options?sym=HOOD&dir=short&entry=67.54&stop=71.38"), n1 = chains, c2 = await call("/api/options?sym=HOOD&dir=short&entry=67.54&stop=71.38");
+    delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN; global.fetch = saved; Date.now = realNow;
+    ok(c1.status === 200 && c2.status === 200 && chains === n1 && c2.body.contracts[0].contract === c1.body.contracts[0].contract, "saving CPU: a repeat option lookup within 15 minutes comes from the database", "chain fetches " + n1 + " then " + chains); }
+  { // Saving CPU: a repeat Look up of the same symbol comes from the database (no rescan).
+    const kv = new Map(); let yahoo = 0;
+    const TR = require(path.join(ROOT, "api/trades.js")), tcall = (url) => new Promise((r) => { const res = { statusCode: 200, setHeader() {}, end(b) { r({ status: res.statusCode, body: JSON.parse(b) }); } }; TR({ method: "GET", url }, res); });
+    global.fetch = async (u, o) => { u = String(u);
+      if (u.startsWith("https://kv.test/pipeline")) { const out = JSON.parse(o.body).map(([c, k, v]) => ({ result: c === "GET" ? (kv.has(k) ? kv.get(k) : null) : (kv.set(k, v), "OK") })); return { ok: true, status: 200, json: async () => out }; }
+      yahoo++; return { ok: true, status: 200, json: async () => load(/interval=1d/.test(u) ? "yahoo_daily_AAPL.json" : "yahoo_AAPL.json") }; };
+    process.env.KV_REST_API_URL = "https://kv.test"; process.env.KV_REST_API_TOKEN = "t";
+    const l1 = await tcall("/api/trades?s=AAPL&tf=4H&look=1"), n1 = yahoo, l2 = await tcall("/api/trades?s=AAPL&tf=4H&look=1");
+    delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN; global.fetch = saved;
+    ok(l1.status === 200 && l2.status === 200 && n1 > 0 && yahoo === n1 && l2.body.markets[0].sym === "AAPL", "saving CPU: a repeat Look up comes from the database (no rescan)", "Yahoo fetches " + n1 + " then " + yahoo); }
+  { const vj = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8"));
+    ok(/git diff --quiet HEAD\^ HEAD/.test(vj.ignoreCommand || "") && /exclude\)tests/.test(vj.ignoreCommand) && vj.functions && vj.functions["api/scan.js"], "saving CPU: Vercel skips rebuilding when only tests or notes change (vercel.json kept)"); }
   { // Cboe down: the options API falls back to Nasdaq's chain.
     let asked = "";
     global.fetch = async (u) => { u = String(u); if (/cboe/.test(u)) throw new Error("blocked"); asked = u; return { ok: true, status: 200, json: async () => load("nasdaq_HOOD.json") }; };

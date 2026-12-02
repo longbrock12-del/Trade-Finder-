@@ -2,6 +2,7 @@
 // Suggests option contracts for a stock callout (see api/_options.js for how they're picked).
 // Prices: Cboe delayed quotes (15 minutes late), cached 5 minutes at Vercel's edge.
 const { pick, fromNasdaq } = require("./_options.js");
+const ST = require("./_store.js");
 
 const SYM = /^[A-Z][A-Z.]{0,6}$/;
 
@@ -33,6 +34,9 @@ module.exports = async function handler(req, res) {
   const entry = num("entry"), stop = num("stop"), target = num("target");
   if (!SYM.test(sym)) return send(res, 400, 0, { error: "Options are only for stocks and ETFs, not futures." });
   if (!["long", "short"].includes(dir) || !(entry > 0) || !(stop > 0) || (target != null && !(target > 0))) return send(res, 400, 0, { error: "bad trade numbers" });
+  // The same request again within 15 minutes (a second tap, a refresh): the saved answer, no new chain to work out.
+  const ok = "tf:cache:opt:" + sym + ":" + dir + ":" + entry + ":" + stop + ":" + (target == null ? "" : target);
+  if (ST.config()) { try { const v = await ST.one("GET", ok); if (v) return send(res, 200, 300, JSON.parse(v)); } catch (e) { /* look it up */ } }
   try {
     const r = await fetch("https://cdn.cboe.com/api/global/delayed_quotes/options/" + encodeURIComponent(sym) + ".json", {
       signal: AbortSignal.timeout(9000), headers: { "User-Agent": "Mozilla/5.0 (compatible; TradeFinder/1.0)", Accept: "application/json" },
@@ -45,7 +49,9 @@ module.exports = async function handler(req, res) {
     if (!chain) return send(res, none ? 404 : 502, none ? 300 : 0, { error: none ? "No listed options found for " + sym + "." : "Option prices didn't load (Cboe " + r.status + ", Nasdaq too)." });
     const out = pick(chain, { dir, entry, stop, target });
     if (out.error) return send(res, 502, 0, out);
-    send(res, 200, 300, { at: Date.now(), ...out });
+    const body = { at: Date.now(), ...out };
+    if (ST.config()) { try { await ST.one("SET", ok, JSON.stringify(body), "EX", "900"); } catch (e) { /* still send it */ } }
+    send(res, 200, 300, body);
   } catch (e) {
     send(res, 502, 0, { error: "Option prices didn't load (" + (e.message || "failed") + ")." });
   }
