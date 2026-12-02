@@ -68,6 +68,11 @@ module.exports = async function handler(req, res) {
       const [a, b] = await Promise.all([runFut ? get("/api/trades?tf=" + tf) : {}, runStocks ? get("/api/scan?tf=" + tf) : {}]);
       byTf[tf] = (a.markets || []).concat(b.markets || []).filter((m) => !m.error);
     }
+    // On GitHub, after the stock close: save the closing stock scan once (kept until the next open), so the first
+    // page load of the evening doesn't make Vercel scan 110 stocks itself.
+    if (process.env.TF_JOB === "1" && !runStocks && !HR.stocksOpen(nowMs)) {
+      for (const tf of tfs) { if (!(await S.one("EXISTS", "tf:cache:scan:" + tf + ":closed"))) await get("/api/scan?tf=" + tf); }
+    }
     // Symbols with line alerts or open live trades that aren't in those lists (e.g. a stock with no setup now).
     for (const tf of tfs) {
       const have = new Set(byTf[tf].map((m) => m.sym)), want = new Set();

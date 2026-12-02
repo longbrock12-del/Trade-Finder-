@@ -465,6 +465,7 @@ async function optionsTests() {
     const NJ = require(path.join(ROOT, "api/notify.js")), bad = await NJ.localGet("/api/options?sym=GC%3DF&dir=long&entry=1&stop=2"), none = await NJ.localGet("/nothing");
     const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/notify.yml"), "utf8"), job = fs.readFileSync(path.join(ROOT, "scripts/notify-job.js"), "utf8");
     ok(/futures/.test(bad.error || "") && Object.keys(none).length === 0 && /node scripts\/notify-job\.js/.test(wf) && !/curl/.test(wf) && /secrets\.KV_REST_API_TOKEN/.test(wf) && /TF_JOB = "1"/.test(job), "saving CPU: the hourly check runs on GitHub, calling the site's functions in its own process (not Vercel)", JSON.stringify(bad)); }
+  ok(/tf:cache:scan:" \+ tf \+ ":closed"/.test(fs.readFileSync(path.join(ROOT, "api/notify.js"), "utf8")), "on GitHub, the closing stock scan is saved after the close, so evening page loads don't scan on Vercel");
   { const ka = fs.readFileSync(path.join(ROOT, ".github/workflows/keepalive.yml"), "utf8");
     ok(/cron: "41 14 1 \* \*"/.test(ka) && /contents: write/.test(ka) && /\.github\/keepalive/.test(ka), "a monthly job keeps the repository active, so GitHub doesn't turn off the scheduled jobs after 60 days"); }
   { const vj = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8"));
@@ -827,6 +828,7 @@ async function alertTests() {
     if (c === "HSET") { H(k).set(a[0], a[1]); return 1; }
     if (c === "HDEL") return H(k).delete(a[0]) ? 1 : 0;
     if (c === "SADD") { const st = db.get(k) || new Set(); db.set(k, st); if (st.has(a[0])) return 0; st.add(a[0]); return 1; }
+    if (c === "EXISTS") return db.has(k) ? 1 : 0;
     throw new Error("cmd " + c);
   };
   let site = {}; const ctAsks = [], ptsAsks = [];
