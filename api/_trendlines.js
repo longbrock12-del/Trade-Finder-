@@ -37,7 +37,7 @@ let FAR_ATR = 3;          // her "low-risk setup: price close to the safety line
 const RETEST_MAX = 30;    // my number: how many candles after a break to wait for the retest
 const TP_ZONE = 0.5;      // my number: swing highs/lows within 0.5 ATR count as the same level
 const TP_BEFORE = 0.1;    // my number: take-profit set 0.1 ATR before the level ("a few points below", so it fills)
-const STOP_ROOM = 0.5;    // my number: how far past the safety line the stop order sits (her rule: never on the line, always on the other side)
+let STOP_ROOM = 0.5;     // my number: how far past the safety line the stop order sits (her rule: never on the line, always on the other side)
 const MIN_PASSED = 3;      // your rule: a callout's line must pass at least 3 of the 4 checklist rules...
 // ...and 3+ taps is always one of them (the replay showed 2-tap lines lost money; she prefers 3+ taps too).
 // ...and the line must have at least a week of price data from first tap to the break (TradeZella playbook minimum).
@@ -730,7 +730,8 @@ function scanCore(hChart, dChart, opts = {}) {
       if (setupsOk && !setupsOk.includes(e.kind)) return; // stocks: retests only; crude: breaks and retests
       if (R.rollBlackout && nearCrudeRoll(et(b[e.at].t + 6 * HOUR).day)) return; // crude: contract switch coming up
       // against the trend, or choppy (rules.trend === "bounce": only bounces need the trend; breaks are reversals)
-      if (useTrend && (trendMode !== "bounce" || e.kind === "bounce")) { const tr = trendAt(b[e.at].t); if (tr.dir !== (e.long ? "up" : "down")) return; }
+      if (trendMode === "clear") { const tr = trendAt(b[e.at].t); if (!tr.dir || (e.kind === "bounce" && tr.dir !== (e.long ? "up" : "down"))) return; } // tests: no setups in a sideways market
+      else if (useTrend && (trendMode !== "bounce" || e.kind === "bounce")) { const tr = trendAt(b[e.at].t); if (tr.dir !== (e.long ? "up" : "down")) return; }
       const c = callout(s, e, last, live, px);
       if (opts.tradeList) { // pattern study (tests): what each trade looked like when it was taken
         const tr = trendAt(b[e.at].t), from = c.from != null ? c.from : e.at, A = s.A[from] || s.A[e.at];
@@ -887,7 +888,7 @@ function scanCore(hChart, dChart, opts = {}) {
 // or shortest line (gap, in candles). Put back right after; scanning is synchronous, so nothing else sees them.
 function scan(hChart, dChart, opts = {}) {
   if (!opts.rules) return scanCore(hChart, dChart, opts);
-  const saved = [TOUCH_ATR, MIN_GAP, SHORT_ATR, HOLD, PIVOT, FAR_ATR, WICK_OK, WICK_ATR, KEEP_LINE, PPD_1H];
+  const saved = [TOUCH_ATR, MIN_GAP, SHORT_ATR, HOLD, PIVOT, FAR_ATR, WICK_OK, WICK_ATR, KEEP_LINE, PPD_1H, STOP_ROOM];
   try {
     if (opts.rules.touch != null) TOUCH_ATR = opts.rules.touch;
     if (opts.rules.gap != null) MIN_GAP = opts.rules.gap;
@@ -898,8 +899,9 @@ function scan(hChart, dChart, opts = {}) {
     if (opts.rules.wick != null) { WICK_OK = !!opts.rules.wick; if (opts.rules.wick > 0 && opts.rules.wick !== true && opts.rules.wick !== 1) WICK_ATR = opts.rules.wick; } // ?wick=0: the old drawing; ?wick=0.1: allowance in ATR
     if (opts.rules.keep != null) KEEP_LINE = !!opts.rules.keep; // ?keep=0: the old trailing (only the newest line moves the stop)
     if (opts.rules.ppd != null) PPD_1H = opts.rules.ppd;
+    if (opts.rules.room != null) STOP_ROOM = opts.rules.room; // tests: stop distance past the safety line, in ATR
     return scanCore(hChart, dChart, opts);
-  } finally { [TOUCH_ATR, MIN_GAP, SHORT_ATR, HOLD, PIVOT, FAR_ATR, WICK_OK, WICK_ATR, KEEP_LINE, PPD_1H] = saved; }
+  } finally { [TOUCH_ATR, MIN_GAP, SHORT_ATR, HOLD, PIVOT, FAR_ATR, WICK_OK, WICK_ATR, KEEP_LINE, PPD_1H, STOP_ROOM] = saved; }
 }
 
 const setWick = (on) => { WICK_OK = !!on; }; // tests: switch the live drawing on or off
