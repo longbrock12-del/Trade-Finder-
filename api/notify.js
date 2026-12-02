@@ -294,7 +294,9 @@ module.exports = async function handler(req, res) {
         if (s.chart && s.chart.levels) x.levels = s.chart.levels; // and the chart's S/R levels
         const was = x.stopNow != null ? x.stopNow : x.stop;
         // 3. Every time the trailing stop moves (each new 4-hour candle along a sloped safety line), not only big moves.
-        if (s.stop != null && was != null && sign * (s.stop - was) > 1e-6) {
+        // Stocks after the close: no "Move stop" alert at night. The stop is left as it was, so the alert goes out at the open.
+        const quiet = x.kind === "stocks" && !all && !HR.stocksOpen(nowMs);
+        if (!quiet && s.stop != null && was != null && sign * (s.stop - was) > 1e-6) {
           x.stopNow = s.stop;
           exits += await sendAll(toView, { title: "Move stop: " + name, tag: "stop-" + x.key, url: "/",
             body: "New stop " + s.stop + " (was " + was + "), trailing the safety line" + (s.line != null ? " (" + s.line + ")" : "") + ". Trade now " + R1(s.nowR) + "." });

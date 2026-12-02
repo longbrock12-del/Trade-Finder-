@@ -346,14 +346,16 @@ function notifyNew() {
   if (seen) Object.keys(seen).forEach((k) => { if (seen[k] > t - 7 * 864e5) next[k] = seen[k]; });
   data.markets.forEach((m) => (m.signals || []).forEach((s) => {
     const k = keyOf(m, s);
-    if (seen && !seen[k] && s.status === "open") fresh.push({ m, s });
+    // Only callouts you can still get into, on your Focus stocks: not old ones, and not stocks you don't follow.
+    if (seen && !seen[k] && canEnter(s) && inFocus(m.sym, m.kind)) fresh.push({ m, s });
     if (!next[k]) next[k] = t;
   }));
   fresh.forEach(({ m, s }) => window._fresh.add(keyOf(m, s)));
   store.set("seen", next);
   if (!fresh.length) return;
   document.title = "(" + fresh.length + ") Trade Finder";
-  if (store.get("alerts", false) && "Notification" in window && Notification.permission === "granted") {
+  // With phone alerts on, the server already sent these: opening the site doesn't pop them up a second time.
+  if (store.get("alerts", false) && !store.get("push", false) && "Notification" in window && Notification.permission === "granted") {
     fresh.slice(0, 3).forEach(({ m, s }) => {
       try { new Notification(action(m, s) + " " + show(m.sym) + " (" + s.setup + ")", { body: s.tf + " chart · entry " + num(s.entry, m.digits) + " · stop " + num(s.stop, m.digits) + " (trail it on the safety line)", tag: keyOf(m, s) }); } catch (e) { /* some phones only allow notifications from an installed app */ }
     });

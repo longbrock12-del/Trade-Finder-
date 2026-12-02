@@ -907,6 +907,13 @@ async function alertTests() {
     db.delete("tf:lastrun"); await invoke("api/notify.js", "GET"); site = keepS;
     const hx = JSON.parse(H("tf:live").get("held|keep")); H("tf:live").delete("held|keep");
     ok(hx.status === "open" && hx.stopLive > 1975 && hx.line > 1980 && hx.target.tf === "Monthly", "a held trade keeps trailing along its saved safety line (no new take-profit cutting it short)", JSON.stringify({ stop: hx.stopLive, line: hx.line, t: hx.target })); }
+  { // Stocks after the close: a stop that moved isn't alerted at night (it goes out at the open).
+    global.__hours = true;
+    H("tf:live").set("night|keep", JSON.stringify({ key: "NIT|4H|break|long|11", view: "4H", sym: "NIT", kind: "stocks", tf: "4H", setup: "break", dir: "long", entry: 100, stop: 95, risk: 5, t: 11, status: "open", nowR: 0, rv: "3", stopNow: 95, linePts: { t0: 1, p0: 1, t1: 2, p1: 2 }, opt: { mid: 1 } }));
+    const keepCt = site.ct; site.ct = { markets: [{ sym: "NIT", kind: "stocks", price: 103, signals: [], watch: [], trade: { t: 11, dir: "long", status: "open", stop: 97, line: 98, nowR: 0.6 } }] };
+    db.delete("tf:lastrun"); pushed.length = 0; await invoke2("api/notify.js", "GET", Date.parse("2026-12-01T23:00:00Z")); site.ct = keepCt; delete global.__hours;
+    const nx = JSON.parse(H("tf:live").get("night|keep")); H("tf:live").delete("night|keep");
+    ok(nx.status === "open" && nx.stopNow === 95 && !pushed.some((x) => /Move stop/.test(JSON.stringify(x))), "stocks after the close: no Move stop alert at night (it waits for the open)", JSON.stringify({ stopNow: nx.stopNow, pushed: pushed.length })); }
   { // A stop hit in the middle of a 4-hour candle closes the trade right away, at the stop (MCD, Dec 1).
     H("tf:live").set("mcd2|keep", JSON.stringify({ key: "MCD|4H|3-touch break|long|9", view: "4H", sym: "MCD", kind: "stocks", tf: "4H", setup: "3-touch break", dir: "long", entry: 280.63, stop: 269.9, risk: 11.37, t: 9, status: "open", nowR: 0, rv: "3", linePts: { t0: 1, p0: 1, t1: 2, p1: 2 }, opt: { mid: 11 } }));
     const keepCt = site.ct; site.ct = { markets: [{ sym: "MCD", kind: "stocks", price: 271.72, signals: [], watch: [], trade: { t: 9, dir: "long", status: "open", stop: 273.74, line: 275.78, nowR: -0.79 } }] };
@@ -1081,6 +1088,17 @@ async function alertPageTests(browser, body, scanBody, pushBody) {
   { const late = await page.evaluate(() => { const x = { kind: "stocks", sym: "HOOD", dir: "short", entry: 72, t: 0, opt: { type: "put", strike: 70, expiry: "2027-01-15", mid: 4, delta: -0.6, gamma: 0, theta: 0, spreadPct: 0, atStop: 2, price: 69, late: Date.now() } };
       return [optEst(x, 69).total, optName(x)]; });
     ok(Math.abs(late[0]) < 0.01 && /looked up .*, stock at 69\.00/.test(late[1]), "a contract looked up after the callout counts from its own quote (no move yet at that price) and says when", JSON.stringify(late)); }
+  { const nn = await page.evaluate(() => {
+      // Opening the site: no pop-ups for callouts you can't get into, and none at all when phone alerts already sent them.
+      const N0 = window.Notification, made = []; window.Notification = function (t) { made.push(t); }; window.Notification.permission = "granted";
+      const k0 = { seen: store.get("seen", null), alerts: store.get("alerts", false), push: store.get("push", false) };
+      const run = (push) => { made.length = 0; store.set("seen", { x: Date.now() }); store.set("alerts", true); store.set("push", push); notifyNew(); return made.slice(); };
+      const withPush = run(true), noPush = run(false);
+      const enterable = data.markets.reduce((a, m) => a + (m.signals || []).filter((q) => canEnter(q) && inFocus(m.sym, m.kind)).length, 0);
+      window.Notification = N0; store.set("seen", k0.seen); store.set("alerts", k0.alerts); store.set("push", k0.push);
+      return { withPush: withPush.length, noPush: noPush.length, enterable };
+    });
+    ok(nn.withPush === 0 && nn.noPush === Math.min(3, nn.enterable), "opening the site: no repeat pop-ups when phone alerts are on, and only for callouts you can still get into", JSON.stringify(nn)); }
   { const le = await page.evaluate(() => lateEntry({ price: 164.88 }, { status: "open", nowR: 0.19, t: Math.floor(Date.now() / 1000) - 3600, entry: 161.83, stop: 146.2, risk: 15.63 }, 2).replace(/<[^>]+>/g, ""));
     ok(le === "Now 164.88 · risk 18.68 (1.2× the callout's)", "getting in late: the entry box shows today's price and the real risk from it", le); }
   const oe = await page.evaluate(() => optEst({ entry: 100, t: 0, closedAt: 3 * 86400 * 1000, opt: { mid: 4, delta: 0.6, gamma: 0.05, theta: -0.06, spreadPct: 3, atStop: 2.9 } }, 103));
