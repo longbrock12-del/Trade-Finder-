@@ -37,7 +37,7 @@ let FAR_ATR = 3;          // her "low-risk setup: price close to the safety line
 const RETEST_MAX = 30;    // my number: how many candles after a break to wait for the retest
 const TP_ZONE = 0.5;      // my number: swing highs/lows within 0.5 ATR count as the same level
 const TP_BEFORE = 0.1;    // my number: take-profit set 0.1 ATR before the level ("a few points below", so it fills)
-let STOP_ROOM = 0.5;     // my number: how far past the safety line the stop order sits (her rule: never on the line, always on the other side)
+let STOP_ROOM = 0.25;    // my number: how far past the safety line the stop order sits (her rule: never on the line, always on the other side)
 const MIN_PASSED = 3;      // your rule: a callout's line must pass at least 3 of the 4 checklist rules...
 // ...and 3+ taps is always one of them (the replay showed 2-tap lines lost money; she prefers 3+ taps too).
 // ...and the line must have at least a week of price data from first tap to the break (TradeZella playbook minimum).

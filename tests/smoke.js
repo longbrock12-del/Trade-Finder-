@@ -114,7 +114,7 @@ async function scannerTests() {
   const gc = full["GC=F"].signals.find((s) => s.tf === "4H" && s.setup === "3-touch break" && s.dir === "long" && s.grade === "A+");
   ok(gc && gc.lineTF === "Daily" && gc.entry === 4057 && gc.status === "too-far", "gold: 4H close above a falling Daily line on Nov 4 (A+), skipped as too far from the safety line", gc && [gc.lineTF, gc.entry, gc.status].join("/"));
   const cl = full["CL=F"].signals.find((s) => s.tf === "1H" && s.dir === "short" && s.lineTF === "Weekly");
-  ok(cl && cl.entry === 85.94 && cl.stop0 === 90.78 && cl.stop === 90.46 && cl.status === "too-far", "crude: 1H close below a rising Weekly line; stop order past the safety line (90.78) puts it too far: skipped", cl && [cl.entry, cl.stop0, cl.stop, cl.status].join("/"));
+  ok(cl && cl.entry === 85.94 && cl.stop0 === 90.43 && cl.stop === 90.11 && cl.status === "too-far", "crude: 1H close below a rising Weekly line; stop order past the safety line (90.43) puts it too far: skipped", cl && [cl.entry, cl.stop0, cl.stop, cl.status].join("/"));
   const allLines = sigs.map(({ s }) => ({ s, ls: s.chart.lines }));
   ok(allLines.every(({ s, ls }) => s.tf !== "4H" || (s.lineTF !== "1-hour" && ls.every((l) => l.tf !== "1-hour"))), "lines found on a 4-hour chart are never called 1-hour");
   const dl = full["GC=F"].signals[0].chart.lines;
@@ -162,7 +162,7 @@ async function scannerTests() {
     const keep = T.chain(ab.concat([P(106, v106 - 0.02, v106 + 1)]), true), deep = T.chain(ab.concat([P(106, v106 - 0.5, v106 + 1)]), true), shut = T.chain(ab.concat([P(106, v106 - 0.02, v106 - 0.01)]), true);
     ok(keep.length === 2 && keep[1].x === 100 && deep[deep.length - 1].x === 106 && shut[shut.length - 1].x === 106, "live drawing: a small wick dip under the line (closing back above) leaves points A and B where they are (BAC: B stays on Nov 3's 49.17)", JSON.stringify([keep.map((q) => q.x), deep.map((q) => q.x), shut.map((q) => q.x)]));
     const cl2 = scan(load("yahoo_CL.json"), load("yahoo_daily_CL.json"), { sym: "CL=F", now: NOW }).record;
-    ok(cl2.trades === 28 && cl2.totalR === 15.53, "live drawing: crude's 6 months: 28 trades, +15.53R (stop keeps following the safety line)", cl2.trades + " / " + cl2.totalR);
+    ok(cl2.trades === 30 && cl2.totalR === 15.09, "live drawing: crude's 6 months: 30 trades, +15.09R (stop keeps following the safety line)", cl2.trades + " / " + cl2.totalR);
   } finally { T.setWick(false); }
 
   // Track record: the same rules replayed over the 6 months.
@@ -172,7 +172,7 @@ async function scannerTests() {
   ok(recs.every((r) => r.recent.every((x, k, a) => k === a.length - 1 || a[k + 1].out <= x.t)), "one position per market: each trade ends before the next begins");
   ok(recs.every((r) => r.recent.every((x) => ["safety line", "replaced", "target line"].includes(x.how))), "trades end on the safety line, the target line, or when a newer callout replaces them");
   const clr = M.find((m) => m.sym === "CL=F").record;
-  ok(clr.trades === 27 && clr.totalR === 15.16, "crude's 6 months: 27 trades, +15.16R (taps must hold; crude rules: breaks and retests, none before a contract switch)", clr.trades + " / " + clr.totalR);
+  ok(clr.trades === 28 && clr.totalR === 15.67, "crude's 6 months: 28 trades, +15.67R (taps must hold; crude rules: breaks and retests, none before a contract switch)", clr.trades + " / " + clr.totalR);
   { const TC = require(path.join(ROOT, "api/_trendlines.js")), cAll = TC.scan(load("yahoo_CL.json"), load("yahoo_daily_CL.json"), { sym: "MCL=F", now: NOW, tfs: ["4H"], all: true });
     const gAll2 = TC.scan(load("yahoo_GC.json"), load("yahoo_daily_GC.json"), { sym: "MGC=F", now: NOW, tfs: ["4H"], all: true });
     const dayOf = (t) => new Date((t + 6 * 3600) * 1000).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
