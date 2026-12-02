@@ -465,6 +465,8 @@ async function optionsTests() {
     const NJ = require(path.join(ROOT, "api/notify.js")), bad = await NJ.localGet("/api/options?sym=GC%3DF&dir=long&entry=1&stop=2"), none = await NJ.localGet("/nothing");
     const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/notify.yml"), "utf8"), job = fs.readFileSync(path.join(ROOT, "scripts/notify-job.js"), "utf8");
     ok(/futures/.test(bad.error || "") && Object.keys(none).length === 0 && /node scripts\/notify-job\.js/.test(wf) && !/curl/.test(wf) && /secrets\.KV_REST_API_TOKEN/.test(wf) && /TF_JOB = "1"/.test(job), "saving CPU: the hourly check runs on GitHub, calling the site's functions in its own process (not Vercel)", JSON.stringify(bad)); }
+  { const ka = fs.readFileSync(path.join(ROOT, ".github/workflows/keepalive.yml"), "utf8");
+    ok(/cron: "41 14 1 \* \*"/.test(ka) && /contents: write/.test(ka) && /\.github\/keepalive/.test(ka), "a monthly job keeps the repository active, so GitHub doesn't turn off the scheduled jobs after 60 days"); }
   { const vj = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8"));
     ok(/git diff --quiet HEAD\^ HEAD/.test(vj.ignoreCommand || "") && /exclude\)tests/.test(vj.ignoreCommand) && vj.functions && vj.functions["api/scan.js"], "saving CPU: Vercel skips rebuilding when only tests or notes change (vercel.json kept)"); }
   { // Cboe down: the options API falls back to Nasdaq's chain.
