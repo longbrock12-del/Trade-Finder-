@@ -381,8 +381,9 @@ const tapMark = (x, y, col, near) => near ? '<circle cx="' + x + '" cy="' + y + 
   : '<circle cx="' + x + '" cy="' + y + '" r="4" fill="' + col + '" stroke="var(--card)" stroke-width="1.5"/>';
 // One small line under each chart: which of her setups this market takes, and how trades exit.
 function stratNote(m) {
-  const ex = " · exit at the next bigger-timeframe line or S/R level, or the safety line";
-  const t = /^M?CL=F$/.test(m.sym) ? "breaks and break &amp; retests · no new trades 4 days before the contract switch" : "breaks, break &amp; retests, bounces with the trend";
+  // Her strategy, the same on every market.
+  const ex = " · exit when a 4H candle closes through the safety line (stop order 0.25 ATR past it, trailing)";
+  const t = "breaks, break &amp; retests, bounces with the trend";
   return '<div class="note mini stn"><b>Strategy:</b> ' + t + ex + "</div>";
 }
 // The S/R levels' prices in one small line under a chart, highest first: "R 4,383.7 ×5 · R 4,266.6 ×6 · S 4,077.9 ×5".
@@ -641,8 +642,7 @@ function card(m, s) {
   if (open) {
     // Stop Loss: the trailing stop's price (it trails the safety line, 0.25 ATR past it).
     plan.push(["Stop Loss", "a " + (s.tf || "4H") + " candle hits <b>" + num(s.stop, d) + "</b>"]);
-    if (s.target) plan.push(["Target", "<b>" + num(s.target.price, d) + "</b> (" + signR(s.target.r) + ") · " + (s.target.tf === "S/R" ? "the " + (s.dir === "long" ? "resistance" : "support") + " level ahead (turned " + s.target.touches + "×)" : "the " + esc(s.target.tf) + " trendline ahead (moves with the line)")]);
-    else if (s.tp) plan.push(["Take profit", "<b>" + num(s.tp.price, d) + "</b> (" + signR(s.tp.r) + ") · optional, just before a level price turned at " + s.tp.touches + "×"]);
+    if (s.line != null) plan.push(["Stop Loss 2", "a " + (s.tf || "4H") + " candle closes " + (s.dir === "long" ? "below " : "above ") + "<b>" + num(s.line, d) + "</b> (the safety line)"]);
   }
   const warns = (s.liveThrough ? '<div class="note warn">Price is through the safety line on the candle that\'s still forming. If it closes there, the trade is over.</div>' : "") +
     (s.mixed ? '<div class="note warn">Mixed signal: another line on this market says the opposite on the same candle. Be careful here.</div>' : "");
@@ -912,7 +912,7 @@ function openTrades() {
     // The safety line's two points, so it can be drawn on any chart (from today's scan, or what the alert check saved).
     const oc = wcharts["O" + x.sym + "|" + x.t + "|" + x.dir], ocC = oc && oc.s && oc.s.chart; // the trade's chart, once 📈 Chart was tapped
     const sp = (sg && sg.chart && sg.chart.safety && sg.chart.safety.t0 ? sg.chart.safety : null) || x.safetyPts || (ocC && ocC.safety && ocC.safety.t0 ? ocC.safety : null);
-    // Every take-profit ahead of price: the bigger-timeframe trendlines (Daily, Weekly, Monthly) and strong S/R levels
+    // Levels ahead of price, for reference (her exit is the safety line only): the bigger-timeframe trendlines and strong S/R levels
     // (4+ turns), nearest first. The one the site uses is marked.
     const chartNow = (sg && sg.chart) || ocC || null, ahead = (p) => price != null && sign * (p - price) > 0, rOf = (p) => (x.risk ? (sign * (p - x.entry)) / x.risk : null);
     const tps = [];
@@ -925,8 +925,8 @@ function openTrades() {
     if (stop != null) plan.push(["Stop Loss", "a 4H candle hits <b>" + num(stop, d) + "</b>"]); // the trailing stop, 0.25 ATR past the safety line
     if (line != null) plan.push(["Stop Loss 2", "a 4H candle closes " + (x.dir === "long" ? "below " : "above ") + "<b>" + num(line, d) + "</b> (the safety line)"]);
     tps.slice(0, 5).forEach((q, k) => {
-      const site = tg && Math.abs(q.p - tg.price) < 1e-6 * Math.max(1, tg.price), rr = rOf(q.p);
-      plan.push([k ? "Take profit " + (k + 1) : "Take profit", "<b>" + num(q.p, d) + "</b> · " + esc(q.what) + (rr != null ? ' <span class="mu">(' + (rr >= 0 ? "+" : "") + rr.toFixed(1) + "R)</span>" : "") + (site ? ' <span class="tag ap">site\'s target</span>' : "")]);
+      const rr = rOf(q.p);
+      plan.push([k ? "Level ahead " + (k + 1) : "Level ahead", "<b>" + num(q.p, d) + "</b> · " + esc(q.what) + (rr != null ? ' <span class="mu">(' + (rr >= 0 ? "+" : "") + rr.toFixed(1) + "R)</span>" : "") + ""]);
     });
     const lp = (sg && sg.chart && sg.chart.line && sg.chart.line.t0 ? sg.chart.line : null) || x.linePts || (ocC && ocC.line && ocC.line.t0 ? ocC.line : null);
     if (!lp && !oc) loadPts(x); // no points saved yet: fetch the trade's chart quietly so they show now
@@ -1119,7 +1119,7 @@ function renderRules() {
     "<li><b>Safety line and stop</b>" + A + ": the safety line is the newest line of the other color. The stop order goes <b>just past</b> it, never on it. If the safety line is far away, it's a high-risk setup: skip it (Trade Finder doesn't call those out).</li>" +
     "<li><b>Position size</b>" + A + " once you enter your account size below: risk <b>1–2%</b> of your account per trade. Use micros if a mini is too big. Results across the site are shown as % of your account at 1% risk per trade (at 2%, double them).</li>" +
     "<li><b>Manage the trade</b>" + A + ": trail the stop along the safety line each time price makes a new swing. Some brokers do this for you, others need it done by hand. With alerts on, your phone gets <b>Move stop</b> when the stop trails to a new level.</li>" +
-    "<li><b>Exit</b>" + A + ": a candle <b>closes</b> through the safety line (a quick poke isn't enough), or the stop order is hit. Trades also take profit at her other exits: the next bigger-timeframe (Daily, Weekly or Monthly) trendline or a support/resistance level price turned at 4+ times, whichever comes first. The target is on live cards. Target lines are real trendlines only: both points are swing points, 6+ candles apart. Over 2 years the three futures made +22.5% with these exits. With alerts on, your phone gets <b>Exit</b> with the result when the trade ends.</li>" +
+    "<li><b>Exit</b>" + A + ": a candle <b>closes</b> through the safety line (a quick poke isn't enough), or the stop order is hit. That's her exit, the only one: no take-profit target. The stop order sits 0.25 ATR past the safety line and trails with it. Levels ahead (bigger-timeframe trendlines, strong support/resistance) are shown for reference only. With alerts on, your phone gets <b>Exit</b> with the result when the trade ends.</li>" +
     "<li><b>Grade it</b>" + A + " (her checklist): 3+ taps, 6+ candles apart, under 45° with 3 months on screen, 3+ weeks from first tap to the break. A+ = all 4. Your filter: at least 3 of 4, always with 3+ taps, and at least 1 week of history (her playbook minimum). A tap only counts if the line <b>held</b>: the next 2 candles didn't close through it. A touch that the break starts from right away is part of the break, not a tap. The badge shows how many taps were <b>real touches</b>: green <b>3 real touches ✓</b> = lines she'd count; amber <b>2 touches + 1 near</b> = one tap only came close. On charts, solid dots are touches and hollow rings near misses.</li>" +
     "<li><b>Check the cautions</b>" + Y + " before you get in. Cards show what's coming, on one line, and how much it usually moves the market: <b>⚠ Big</b> (CPI, the Fed, jobs, a stock's earnings, the crude oil report on crude) or <b>⚠ Moderate</b> (smaller US releases). Big news can blow straight through a trendline, so think twice about entering right before it.</li>" +
     "<li><b>Redraw daily</b>" + A + ": after price breaks a line, move point B to the new high or low so nothing pokes through. Trade Finder redraws every scan.</li>" +

@@ -292,7 +292,7 @@ module.exports = async function handler(req, res) {
         // A held trade still trails along its own safety line (carried forward candle by candle from its two saved
         // points), so the stop follows the trade and lets a winner run (BAC's stop sat frozen). No new take-profit is added.
         const fut = x.kind === "futures", sp = x.safetyPts;
-        let stopH = x.stopLive != null ? x.stopLive : x.stopNow != null ? x.stopNow : x.stop, tgH = x.target && x.target.price;
+        let stopH = x.stopLive != null ? x.stopLive : x.stopNow != null ? x.stopNow : x.stop, tgH = null; // her exit: no take-profit target
         if (sp && sp.t1 > sp.t0) {
           const per = HR.candlesBetween(sp.t0, sp.t1, fut), slope = per > 0 ? (sp.p1 - sp.p0) / per : 0;
           const at = (t) => sp.p1 + slope * HR.candlesBetween(sp.t1, t, fut), room = Math.abs(x.stop - at(x.t));
@@ -315,7 +315,7 @@ module.exports = async function handler(req, res) {
           body: (s.exitHow === "stop order" ? "Stop order hit" : s.exitHow === "take profit" ? hit || "Target reached (a bigger-timeframe trendline or support/resistance level)" : "A " + x.tf + " candle closed through the safety line") + (s.exitPx != null ? " at " + s.exitPx : "") + (s.exitCandle ? " on the " + ctCandle(s.exitCandle) + " " + x.tf + " candle" : "") + ". Trade over: " + R1(s.exitR) + "." });
       } else if (s) {
         x.nowR = s.nowR;
-        if (s.target) x.target = s.target; // the latest target line (it moves with the line), for "why it exited"
+        if (s.target) x.target = s.target; else delete x.target; // her exit has no target: an old saved one is dropped
         if (s.stop != null) x.stopLive = s.stop; // where the trailing stop is right now (stopNow only moves with an alert)
         if (s.line != null) x.line = s.line; // the safety line right now (a candle closing past it ends the trade)
         Object.assign(x, ptsOf(s)); // the trend line's and safety line's points A and B, to draw them on any chart

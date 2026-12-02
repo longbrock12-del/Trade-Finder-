@@ -33,8 +33,8 @@ let HOLD = 2;            // a tap counts only if the next 2 candles don't close 
 let SHORT_ATR = 0.3;      // how far SHORT of the line a wick may stop and still be a tap (0.05 = must actually touch; test with ?short=)
 // Does a wick touch the line? under: a line under the lows (wick = the low); otherwise over the highs (wick = the high).
 const touches = (w, v, a, under) => { const short = under ? w - v : v - w; return short <= SHORT_ATR * a && -short <= TOUCH_ATR * a; };
-let FAR_ATR = 3;          // her "low-risk setup: price close to the safety line" - skip if risk is over this many ATR (test with ?far=)
-const RETEST_MAX = 30;    // my number: how many candles after a break to wait for the retest
+let FAR_ATR = Infinity;   // no cap on risk (her rules have none); tests can set one with ?far=
+let RETEST_MAX = Infinity; // her retest: any time after the break, until price closes back through the line (tests: ?retestMax=)
 const TP_ZONE = 0.5;      // my number: swing highs/lows within 0.5 ATR count as the same level
 const TP_BEFORE = 0.1;    // my number: take-profit set 0.1 ATR before the level ("a few points below", so it fills)
 let STOP_ROOM = 0.25;    // my number: how far past the safety line the stop order sits (her rule: never on the line, always on the other side)
@@ -445,7 +445,7 @@ function callout(s, e, last, live, px) {
   }
   const far = risk > FAR_ATR * s.A[from];
   const sign = e.long ? 1 : -1;
-  const tp = out.status === "open" ? takeProfit(s, e.long, live, ent, last) : null;
+  const tp = out.status === "open" && mode === "tp" ? takeProfit(s, e.long, live, ent, last) : null; // tests only: her exit has no take-profit
   return { ...c, from, stop0: px(stop0), risk: px(risk), stop: px(out.stop), line: px(out.line), exitHow: out.how || null, safety: out.safety || sl,
     tp: tp && { price: px(tp.price), touches: tp.touches, r: r2(((e.long ? 1 : -1) * (tp.price - ent)) / risk, 1) },
     // The live target: the nearer of the bigger-timeframe line (as it stands now) and the S/R level.
@@ -604,7 +604,8 @@ function record(hist, w = {}) {
 // Target lines are real trendlines only (swing point to swing point, 6+ candles). 2 years: +22.5% on the three futures.
 // srMin 0.5: an S/R level only counts as a target if it's at least half the risk past the entry (not a level a few
 // cents away, like BAC's 49.26 support 19 cents under a 49.45 short).
-const FUTURE_RULES = { trend: "bounce", once: false, setups: null, exit: "htfsr", srMin: 0.5 };
+// Her exits only: trail the safety line (stop 0.25 ATR past it) and close when a candle closes through it. No take-profit target.
+const FUTURE_RULES = { trend: "bounce", once: false, setups: null, exit: null, srMin: 0.5 };
 // Stocks: exactly her strategy, the same as gold and copper (all three setups, bounces with the trend; exits at the
 // trailing stop / safety line, an S/R level or a bigger-timeframe line). One set of rules for everything; tweaks
 // get tested from here.
@@ -614,7 +615,7 @@ const STOCK_RULES = { ...FUTURE_RULES };
 // Crude (MCL/CL): her own crude trades are all breaks and break & retests ("I'm a breakout trader"); crude
 // bounces lost money over 2 years. And she gets out before the contract switches, so no new crude callouts
 // in the 4 trading days up to the front contract's last day.
-const CRUDE_RULES = { trend: "bounce", once: false, setups: ["break", "retest"], rollBlackout: true, exit: "htfsr", srMin: 0.5 };
+const CRUDE_RULES = { ...FUTURE_RULES }; // crude: all her setups too, like every other market
 const isCrude = (sym) => /^M?CL=F$/.test(sym || "");
 // Crude's last trading day for the contract that expires in this month: 3 business days before the 25th
 // (4 if the 25th is a weekend day). Holidays aren't counted.
@@ -889,7 +890,7 @@ function scanCore(hChart, dChart, opts = {}) {
 // or shortest line (gap, in candles). Put back right after; scanning is synchronous, so nothing else sees them.
 function scan(hChart, dChart, opts = {}) {
   if (!opts.rules) return scanCore(hChart, dChart, opts);
-  const saved = [TOUCH_ATR, MIN_GAP, SHORT_ATR, HOLD, PIVOT, FAR_ATR, WICK_OK, WICK_ATR, KEEP_LINE, PPD_1H, STOP_ROOM, BOUNCE_REAL];
+  const saved = [TOUCH_ATR, MIN_GAP, SHORT_ATR, HOLD, PIVOT, FAR_ATR, WICK_OK, WICK_ATR, KEEP_LINE, PPD_1H, STOP_ROOM, BOUNCE_REAL, RETEST_MAX];
   try {
     if (opts.rules.touch != null) TOUCH_ATR = opts.rules.touch;
     if (opts.rules.gap != null) MIN_GAP = opts.rules.gap;
@@ -901,9 +902,10 @@ function scan(hChart, dChart, opts = {}) {
     if (opts.rules.keep != null) KEEP_LINE = !!opts.rules.keep; // ?keep=0: the old trailing (only the newest line moves the stop)
     if (opts.rules.ppd != null) PPD_1H = opts.rules.ppd;
     if (opts.rules.room != null) STOP_ROOM = opts.rules.room;
-    if (opts.rules.breal != null) BOUNCE_REAL = opts.rules.breal; // tests: stop distance past the safety line, in ATR
+    if (opts.rules.breal != null) BOUNCE_REAL = opts.rules.breal;
+    if (opts.rules.retestMax != null) RETEST_MAX = opts.rules.retestMax; // tests: stop distance past the safety line, in ATR
     return scanCore(hChart, dChart, opts);
-  } finally { [TOUCH_ATR, MIN_GAP, SHORT_ATR, HOLD, PIVOT, FAR_ATR, WICK_OK, WICK_ATR, KEEP_LINE, PPD_1H, STOP_ROOM, BOUNCE_REAL] = saved; }
+  } finally { [TOUCH_ATR, MIN_GAP, SHORT_ATR, HOLD, PIVOT, FAR_ATR, WICK_OK, WICK_ATR, KEEP_LINE, PPD_1H, STOP_ROOM, BOUNCE_REAL, RETEST_MAX] = saved; }
 }
 
 const setWick = (on) => { WICK_OK = !!on; }; // tests: switch the live drawing on or off
