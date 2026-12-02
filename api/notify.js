@@ -16,6 +16,15 @@ const keyOf = (m, s) => m.sym + "|" + s.tf + "|" + s.setup + "|" + s.dir + "|" +
 const show = (sym) => String(sym).replace(/=F$/, "");
 const actionOf = (m, s) => (m.kind === "stocks" ? (s.dir === "long" ? "BUY CALL" : "BUY PUT") : s.dir === "long" ? "BUY" : "SELL");
 
+// Calls one of the site's functions in this process ("/api/scan?tf=4H" -> api/scan.js), like Vercel would.
+function localGet(path) {
+  const name = (/^\/api\/([a-z]+)/.exec(path) || [])[1];
+  if (!name) return Promise.resolve({});
+  return new Promise((resolve) => {
+    const res = { statusCode: 200, setHeader() {}, end(b) { try { resolve(JSON.parse(b)); } catch (e) { resolve({}); } } };
+    try { Promise.resolve(require("./" + name + ".js")({ method: "GET", url: path, headers: {} }, res)).catch(() => resolve({})); } catch (e) { resolve({}); }
+  });
+}
 function reply(res, obj) {
   res.statusCode = 200;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -42,7 +51,9 @@ module.exports = async function handler(req, res) {
     const base = "https://" + (req.headers["x-forwarded-host"] || req.headers.host);
     const subs = await S.hgetallJSON("tf:subs"), live = await S.hgetallJSON("tf:live"), keys = await vapid(), subject = subjectOf(req);
     const now = Date.now() / 1000;
-    const get = (path) => fetch(base + path, { signal: AbortSignal.timeout(55000) }).then((r) => r.json()).catch(() => ({}));
+    // On GitHub Actions (TF_JOB=1, scripts/notify-job.js) the scans run right here instead of on Vercel: each site
+    // function is called in this process, and what it works out is saved to the database for the site to show.
+    const get = process.env.TF_JOB === "1" ? localGet : (path) => fetch(base + path, { signal: AbortSignal.timeout(55000) }).then((r) => r.json()).catch(() => ({}));
     // Prices and callouts for each chart setting in use (or tracked in the live record).
     const tfs = [...new Set(Object.values(subs).map((x) => (x.prefs && x.prefs.tf) || "4H").concat(Object.values(live).filter((x) => x.status === "open").map((x) => x.view || "4H")))];
     const byTf = {};
@@ -51,7 +62,8 @@ module.exports = async function handler(req, res) {
     // of 96 times a day. Futures only while they trade. Open trades and line alerts are still checked every
     // 15 minutes below, one symbol at a time.
     const nowMs = Date.now(), all = process.env.TF_ALL_HOURS === "1"; // (tests: ignore market hours)
-    const runStocks = all || (HR.stocksOpen(nowMs) && !!(await S.one("SET", "tf:scanned:" + HR.stockCandle(nowMs), "1", "NX", "EX", 86400))), runFut = all || HR.futuresOpen(nowMs);
+    // On GitHub the stock scan runs every check while the market is open, so the saved scan the site shows stays fresh.
+    const runStocks = all || (HR.stocksOpen(nowMs) && (process.env.TF_JOB === "1" || !!(await S.one("SET", "tf:scanned:" + HR.stockCandle(nowMs), "1", "NX", "EX", 86400)))), runFut = all || HR.futuresOpen(nowMs);
     for (const tf of tfs) {
       const [a, b] = await Promise.all([runFut ? get("/api/trades?tf=" + tf) : {}, runStocks ? get("/api/scan?tf=" + tf) : {}]);
       byTf[tf] = (a.markets || []).concat(b.markets || []).filter((m) => !m.error);
@@ -326,3 +338,4 @@ module.exports = async function handler(req, res) {
     reply(res, { ran: false, error: e.message || "failed" });
   }
 };
+module.exports.localGet = localGet;

@@ -99,10 +99,11 @@ async function handler(req, res) {
   const testMode = !!(rules || yr != null || futTest || split || listOn), list = futTest ? FUT_TEST : UNIVERSE, hourRange = testMode ? range : "6mo";
   // The live scan: kept in the database too (15 minutes while the market is open, 3 hours when it's closed),
   // so page loads and deploys don't rescan 110 stocks.
-  const liveKey = testMode ? null : "tf:cache:scan:" + tfs.join(",") + ":" + (HRS.stocksOpen() ? HRS.stockCandle(Date.now()) : "closed"); // a new 4-hour candle = a fresh scan
+  const liveKey = testMode ? null : "tf:cache:scan:" + tfs.join(",") + ":" + (HRS.stocksOpen() ? "open" : "closed"); // the hourly GitHub job refreshes it
   // While closed, the result stays good until the next open (overnight, or Friday close to Monday).
-  const keepFor = HRS.stocksOpen() ? 900 : HRS.secsToOpen(HRS.stocksOpen);
-  if (liveKey && ST.config()) { try { const v = await ST.one("GET", liveKey); if (v) return send(res, 200, HRS.stocksOpen() ? 900 : 10800, JSON.parse(v)); } catch (e) { /* scan below */ } }
+  // Saved by the hourly GitHub job (TF_JOB): kept 65 minutes, until its next run, so page loads never rescan on Vercel.
+  const job = process.env.TF_JOB === "1", keepFor = HRS.stocksOpen() ? (job ? 3900 : 900) : HRS.secsToOpen(HRS.stocksOpen);
+  if (liveKey && ST.config() && !job) { try { const v = await ST.one("GET", liveKey); if (v) return send(res, 200, HRS.stocksOpen() ? 900 : 10800, JSON.parse(v)); } catch (e) { /* scan below */ } }
   if (rules && (Number.isNaN(touch) || Number.isNaN(gap) || Number.isNaN(short) || Number.isNaN(hold) || Number.isNaN(pivot) || Number.isNaN(cost))) return send(res, 400, 0, { error: "touch must be 0.02-1 (ATR), gap 2-20 (candles), short 0-1 (ATR), hold 0-6 (candles), pivot 1-5 (candles), cost 0-1 (R)" });
   let next = 0;
   async function worker() {

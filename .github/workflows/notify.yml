@@ -1,5 +1,6 @@
-# Runs Trade Finder's alert check every 15 minutes, so phone alerts arrive even when nobody has the site open.
-# It only calls the site's /api/notify; the site does the work and runs at most once every 9 minutes.
+# Trade Finder's alert check (new callouts, phone alerts, trailing stops, exits, Tracking), run here on GitHub every
+# 15 minutes (GitHub usually manages about hourly). The scans run on GitHub's computers and are saved to the site's
+# database, so Vercel (free plan: 4 CPU hours a month) only shows the saved results. Free for a public repository.
 name: Trade Finder alerts
 
 on:
@@ -7,13 +8,28 @@ on:
     - cron: "*/15 * * * *"
   workflow_dispatch: {}
 
+concurrency:
+  group: trade-finder-alerts
+  cancel-in-progress: false
+
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
-      # Friday 5 PM to Sunday 6 PM New York time both markets are closed: skip, so the site isn't called at all.
-      - run: |
+      # Friday 5 PM to Sunday 6 PM New York time both markets are closed: nothing to check.
+      - id: hours
+        run: |
           d=$(TZ=America/New_York date +%u); m=$(( 10#$(TZ=America/New_York date +%H) * 60 + 10#$(TZ=America/New_York date +%M) ))
-          if [ "$d" = 6 ] || { [ "$d" = 5 ] && [ $m -ge 1020 ]; } || { [ "$d" = 7 ] && [ $m -lt 1080 ]; }; then echo "Weekend: markets closed, nothing to check."; exit 0; fi
-          curl -fsS --max-time 150 "https://trade-finder-blond.vercel.app/api/notify"
+          if [ "$d" = 6 ] || { [ "$d" = 5 ] && [ $m -ge 1020 ]; } || { [ "$d" = 7 ] && [ $m -lt 1080 ]; }; then echo "Weekend: markets closed, nothing to check."; echo "skip=1" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.hours.outputs.skip != '1'
+        uses: actions/checkout@v4
+      - if: steps.hours.outputs.skip != '1'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - if: steps.hours.outputs.skip != '1'
+        run: node scripts/notify-job.js
+        env:
+          KV_REST_API_URL: ${{ secrets.KV_REST_API_URL }}
+          KV_REST_API_TOKEN: ${{ secrets.KV_REST_API_TOKEN }}
