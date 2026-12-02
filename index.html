@@ -907,8 +907,7 @@ function openTrades() {
     const sr = (x.levels || []).filter((v) => price != null && (x.dir === "long" ? v.p > price : v.p < price)).sort((p, q) => Math.abs(p.p - price) - Math.abs(q.p - price))[0];
     const srName = x.dir === "long" ? "resistance" : "support";
     // Entry: its own box, above the exit plan.
-    const entryBox = '<div class="sec"><div class="sh">Entry</div>' + '<div class="pr"><span>Entry</span><div><b>' + num(x.entry, d) + "</b>" + entryCandle(x.t, x.tf).replace('class="sub"', 'class="mu" style="display:block;font-size:11.5px"') + "</div></div>" +
-      (x.stop != null ? '<div class="pr"><span>Starting stop</span><div>' + num(x.stop, d) + (x.risk ? ' <span class="mu">· risk ' + num(x.risk, d) + "</span>" : "") + "</div></div>" : "") + "</div>";
+    const entryBox = '<div class="sec"><div class="sh">Entry</div>' + '<div class="pr"><span>Entry</span><div><b>' + num(x.entry, d) + "</b>" + entryCandle(x.t, x.tf).replace('class="sub"', 'class="mu" style="display:block;font-size:11.5px"') + "</div></div></div>";
     const erT = x.kind === "stocks" && x.earnings && x.earnings.date >= new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }) ? '<div class="note mini warn">⚠ Earnings ' + new Date(x.earnings.date + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) + (x.earnings.when ? " " + esc(x.earnings.when) : "") + ": a gap can jump past the stop, and option prices drop after.</div>" : "";
     // The safety line's two points, so it can be drawn on any chart (from today's scan, or what the alert check saved).
     const oc = wcharts["O" + x.sym + "|" + x.t + "|" + x.dir], ocC = oc && oc.s && oc.s.chart; // the trade's chart, once 📈 Chart was tapped
