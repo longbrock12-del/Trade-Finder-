@@ -639,8 +639,8 @@ function card(m, s) {
   const dol = (x) => (pv ? '<small class="sub">' + x + "</small>" : "");
   const plan = [];
   if (open) {
-    plan.push(["Stop order", "<b>" + num(s.stop, d) + "</b> · just past the safety line; trail it as the line moves"]);
-    plan.push(["Exit early", "a " + TFNAME[s.tf] + " candle closes through the safety line (now <b>" + num(s.line, d) + "</b>)"]);
+    // Stop Loss: the trailing stop's price (it trails the safety line, 0.25 ATR past it).
+    plan.push(["Stop Loss", "a " + (s.tf || "4H") + " candle hits <b>" + num(s.stop, d) + "</b>"]);
     if (s.target) plan.push(["Target", "<b>" + num(s.target.price, d) + "</b> (" + signR(s.target.r) + ") · " + (s.target.tf === "S/R" ? "the " + (s.dir === "long" ? "resistance" : "support") + " level ahead (turned " + s.target.touches + "×)" : "the " + esc(s.target.tf) + " trendline ahead (moves with the line)")]);
     else if (s.tp) plan.push(["Take profit", "<b>" + num(s.tp.price, d) + "</b> (" + signR(s.tp.r) + ") · optional, just before a level price turned at " + s.tp.touches + "×"]);
   }
@@ -915,8 +915,7 @@ function openTrades() {
     const sp = (sg && sg.chart && sg.chart.safety && sg.chart.safety.t0 ? sg.chart.safety : null) || x.safetyPts || (ocC && ocC.safety && ocC.safety.t0 ? ocC.safety : null);
     // Exit plan in one box, a labelled row each (the same look as the callout cards).
     const plan = [];
-    if (line != null) plan.push(["Main exit", "a 4H candle closes " + (x.dir === "long" ? "below " : "above ") + "<b>" + num(line, d) + "</b> (safety line)"]);
-    if (stop != null) plan.push(["Stop order", "<b>" + num(stop, d) + "</b> · backup, in case price spikes through before the candle closes"]);
+    if (stop != null) plan.push(["Stop Loss", "a 4H candle hits <b>" + num(stop, d) + "</b>"]); // the trailing stop, 0.25 ATR past the safety line
     if (tg) plan.push(["Take profit", "<b>" + num(tg.price, d) + "</b> · " + esc(tgName) + ", if price gets there"]);
     const lp = (sg && sg.chart && sg.chart.line && sg.chart.line.t0 ? sg.chart.line : null) || x.linePts || (ocC && ocC.line && ocC.line.t0 ? ocC.line : null);
     if (!lp && !oc) loadPts(x); // no points saved yet: fetch the trade's chart quietly so they show now
