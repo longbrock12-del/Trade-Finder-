@@ -36,7 +36,7 @@ h2{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mu);
 .ap{background:rgba(27,110,243,.14);color:var(--ac)}.new{background:var(--ac);color:#fff}
 .gr{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0 8px}.gr div{background:var(--soft);border-radius:8px;padding:6px 8px;font-size:14px;font-weight:600}
 .gr small{display:block;color:var(--mu);font-size:11px;font-weight:500}
-.otr+.otr{border-top:2px solid var(--bd);margin-top:16px;padding-top:2px}.otr{padding-bottom:6px}.optl{display:block;font-size:12.5px;margin-top:4px;color:var(--tx);font-family:Inter,-apple-system,system-ui,sans-serif}.optl b{color:var(--ac);font-weight:700}.trr.oth{margin:14px -12px 0;padding:10px 12px;border-top:0;border-left:4px solid var(--ac);background:var(--soft);border-radius:0 10px 10px 0;align-items:center}.trr.oth .sym{font-size:19px;letter-spacing:.02em}.trr.oth .tag{vertical-align:3px}.gr small.sub{display:block;font-size:10.5px;margin-top:1px}
+.otr+.otr{border-top:2px solid var(--bd);margin-top:16px;padding-top:2px}.otr{padding-bottom:6px}.pxl{font-size:13px;color:var(--mu);margin-left:2px}.pxl b{color:var(--tx);font-size:15px}.optl{display:block;font-size:12.5px;margin-top:4px;color:var(--tx);font-family:Inter,-apple-system,system-ui,sans-serif}.optl b{color:var(--ac);font-weight:700}.trr.oth{margin:14px -12px 0;padding:10px 12px;border-top:0;border-left:4px solid var(--ac);background:var(--soft);border-radius:0 10px 10px 0;align-items:center}.trr.oth .sym{font-size:19px;letter-spacing:.02em}.trr.oth .tag{vertical-align:3px}.gr small.sub{display:block;font-size:10.5px;margin-top:1px}
 .sec{background:var(--soft);border-radius:10px;padding:8px 10px;margin-top:8px}.sh{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mu);margin-bottom:4px}
 .pr{display:grid;grid-template-columns:88px 1fr;gap:8px;font-size:13px;padding:4px 0;border-top:1px solid var(--bd)}.pr:first-of-type{border-top:0}.pr>span{color:var(--mu);font-size:12px}
 .fd{border-top:1px solid var(--bd);margin-top:6px}.fh{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;width:100%;padding:9px 2px;font-size:13px;font-weight:600;color:var(--tx);cursor:pointer}.fb{padding-bottom:6px}.fb .note.srn,.fb .note{margin-top:0}
@@ -906,24 +906,36 @@ function openTrades() {
     // Her exits: ride the trailing stop / safety line; take profit if price reaches a big line or level on the way.
     const sr = (x.levels || []).filter((v) => price != null && (x.dir === "long" ? v.p > price : v.p < price)).sort((p, q) => Math.abs(p.p - price) - Math.abs(q.p - price))[0];
     const srName = x.dir === "long" ? "resistance" : "support";
-    const grid = '<div class="gr otg"><div><small>Entry</small>' + num(x.entry, d) + entryCandle(x.t, x.tf) + "</div><div><small>Now</small>" + (price != null ? num(price, d) : "—") + "</div>" +
-      '<div><small>Stop' + (moved ? " (trailing)" : "") + "</small>" + (stop != null ? num(stop, d) : "—") + (moved ? '<small class="was">was ' + num(x.stop, d) + "</small>" : "") + "</div>" +
-      '<div><small>Nearest ' + srName + "</small>" + (sr ? num(sr.p, d) + '<small class="was">turned there ' + sr.n + "×" + (sr.tests ? " · held " + Math.round((100 * sr.held) / sr.tests) + "% of " + sr.tests + " tests" : "") + "</small>" : "—") + "</div></div>";
+    // Entry: its own box, above the exit plan.
+    const entryBox = '<div class="sec"><div class="sh">Entry</div>' + '<div class="pr"><span>Entry</span><div><b>' + num(x.entry, d) + "</b>" + entryCandle(x.t, x.tf).replace('class="sub"', 'class="mu" style="display:block;font-size:11.5px"') + "</div></div>" +
+      (x.stop != null ? '<div class="pr"><span>Starting stop</span><div>' + num(x.stop, d) + (x.risk ? ' <span class="mu">· risk ' + num(x.risk, d) + "</span>" : "") + "</div></div>" : "") + "</div>";
     const erT = x.kind === "stocks" && x.earnings && x.earnings.date >= new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }) ? '<div class="note mini warn">⚠ Earnings ' + new Date(x.earnings.date + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) + (x.earnings.when ? " " + esc(x.earnings.when) : "") + ": a gap can jump past the stop, and option prices drop after.</div>" : "";
     // The safety line's two points, so it can be drawn on any chart (from today's scan, or what the alert check saved).
     const oc = wcharts["O" + x.sym + "|" + x.t + "|" + x.dir], ocC = oc && oc.s && oc.s.chart; // the trade's chart, once 📈 Chart was tapped
     const sp = (sg && sg.chart && sg.chart.safety && sg.chart.safety.t0 ? sg.chart.safety : null) || x.safetyPts || (ocC && ocC.safety && ocC.safety.t0 ? ocC.safety : null);
+    // Every take-profit ahead of price: the bigger-timeframe trendlines (Daily, Weekly, Monthly) and strong S/R levels
+    // (4+ turns), nearest first. The one the site uses is marked.
+    const chartNow = (sg && sg.chart) || ocC || null, ahead = (p) => price != null && sign * (p - price) > 0, rOf = (p) => (x.risk ? (sign * (p - x.entry)) / x.risk : null);
+    const tps = [];
+    ((chartNow && chartNow.lines) || []).forEach((l) => { if (["Daily", "Weekly", "Monthly"].includes(l.tf) && ahead(l.now)) tps.push({ p: l.now, what: l.tf + " trendline" }); });
+    ((chartNow && chartNow.levels) || x.levels || []).forEach((v) => { if (v.n >= 4 && ahead(v.p)) tps.push({ p: v.p, what: (x.dir === "long" ? "resistance" : "support") + " · turned " + v.n + "×" + (v.tests ? ", held " + Math.round((100 * v.held) / v.tests) + "%" : "") }); });
+    if (tg && ahead(tg.price) && !tps.some((q) => Math.abs(q.p - tg.price) < 1e-6 * Math.max(1, tg.price))) tps.push({ p: tg.price, what: tgName });
+    tps.sort((a, b) => sign * (a.p - b.p));
     // Exit plan in one box, a labelled row each (the same look as the callout cards).
     const plan = [];
     if (stop != null) plan.push(["Stop Loss", "a 4H candle hits <b>" + num(stop, d) + "</b>"]); // the trailing stop, 0.25 ATR past the safety line
-    if (tg) plan.push(["Take profit", "<b>" + num(tg.price, d) + "</b> · " + esc(tgName) + ", if price gets there"]);
+    if (line != null) plan.push(["Stop Loss 2", "a 4H candle closes " + (x.dir === "long" ? "below " : "above ") + "<b>" + num(line, d) + "</b> (the safety line)"]);
+    tps.slice(0, 5).forEach((q, k) => {
+      const site = tg && Math.abs(q.p - tg.price) < 1e-6 * Math.max(1, tg.price), rr = rOf(q.p);
+      plan.push([k ? "Take profit " + (k + 1) : "Take profit", "<b>" + num(q.p, d) + "</b> · " + esc(q.what) + (rr != null ? ' <span class="mu">(' + (rr >= 0 ? "+" : "") + rr.toFixed(1) + "R)</span>" : "") + (site ? ' <span class="tag ap">site\'s target</span>' : "")]);
+    });
     const lp = (sg && sg.chart && sg.chart.line && sg.chart.line.t0 ? sg.chart.line : null) || x.linePts || (ocC && ocC.line && ocC.line.t0 ? ocC.line : null);
     if (!lp && !oc) loadPts(x); // no points saved yet: fetch the trade's chart quietly so they show now
     if (lp) plan.push(["Action line", ptsHtml(lp, d, x.tf)]);
     if (sp) plan.push(["Safety line", sameLn(lp, sp) ? "the same line as the action line" : ptsHtml(sp, d, x.tf)]);
-    const exitWhen = erT + (plan.length ? '<div class="sec"><div class="sh">Exit plan</div>' + plan.map(([a, b]) => '<div class="pr"><span>' + a + "</span><div>" + b + "</div></div>").join("") + "</div>" : "");
-    return { r, html: '<div class="otr"><div class="trr oth"><span><b class="sym">' + esc(show(x.sym)) + '</b> <span class="tag ' + x.dir + '">' + (x.dir === "long" ? "LONG" : "SHORT") + '</span> <span class="note">' + esc(x.setup || "") + " · since " + dayS + "</span>" + optLine(x) + "</span>" +
-      '<b class="' + (r >= 0 ? "ok" : "bad") + '" title="' + (x.kind === "stocks" && x.opt ? "As an option: time decay and spread taken out" : "") + '">' + (r == null ? "—" : (r >= 0 ? "+" : "−") + Math.abs(r).toFixed(1) + "%") + "</b></div>" + grid + exitWhen + tradeChart(x) + "</div>" }; // one block per trade, a line between them
+    const exitWhen = erT + entryBox + (plan.length ? '<div class="sec"><div class="sh">Exit plan</div>' + plan.map(([a, b]) => '<div class="pr"><span>' + a + "</span><div>" + b + "</div></div>").join("") + "</div>" : "");
+    return { r, html: '<div class="otr"><div class="trr oth"><span><b class="sym">' + esc(show(x.sym)) + '</b> <span class="tag ' + x.dir + '">' + (x.dir === "long" ? "LONG" : "SHORT") + '</span> <span class="pxl">Price <b>' + (price != null ? num(price, d) : "—") + '</b></span> <span class="note">' + esc(x.setup || "") + " · since " + dayS + "</span>" + optLine(x) + "</span>" +
+      '<b class="' + (r >= 0 ? "ok" : "bad") + '" title="' + (x.kind === "stocks" && x.opt ? "As an option: time decay and spread taken out" : "") + '">' + (r == null ? "—" : (r >= 0 ? "+" : "−") + Math.abs(r).toFixed(1) + "%") + "</b></div>" + exitWhen + tradeChart(x) + "</div>" }; // one block per trade, a line between them
   });
   const tot = rows.reduce((a, x) => a + (x.r || 0), 0), open = !!folds.openLive;
   // One box: the title, the newest open trade always showing, and a button for the rest.
