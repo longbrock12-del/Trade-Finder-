@@ -943,6 +943,12 @@ async function alertTests() {
     db.delete("tf:lastrun"); pushed.length = 0; await invoke("api/notify.js", "GET"); site.ct = keepCt;
     const mx = JSON.parse(H("tf:live").get("mcd2|keep")); H("tf:live").delete("mcd2|keep");
     ok(mx.status === "closed" && mx.how === "stop order" && mx.exitPx === 273.74 && mx.exitR === -0.61, "a stop hit mid-candle closes the trade right away, at the stop (MCD: 273.74, -0.61R)", JSON.stringify({ s: mx.status, px: mx.exitPx, r: mx.exitR })); }
+  { // A take-profit reached mid-candle closes the trade right away, at the target (ORCL: 106.85 on Dec 2).
+    H("tf:live").set("orcl|keep", JSON.stringify({ key: "ORCL|4H|bounce|short|21", view: "4H", sym: "ORCL", kind: "stocks", tf: "4H", setup: "bounce", dir: "short", entry: 110.37, stop: 114.11, risk: 3.74, t: 21, status: "open", nowR: 0, rv: "3", linePts: { t0: 1, p0: 1, t1: 2, p1: 2 }, opt: { mid: 5 } }));
+    const keepCt = site.ct; site.ct = { markets: [{ sym: "ORCL", kind: "stocks", price: 106.5, signals: [], watch: [], trade: { t: 21, dir: "short", status: "open", stop: 110.7, line: 110.2, nowR: 1, target: { price: 106.85, tf: "S/R", touches: 5 } } }] };
+    db.delete("tf:lastrun"); pushed.length = 0; await invoke("api/notify.js", "GET"); site.ct = keepCt;
+    const ox = JSON.parse(H("tf:live").get("orcl|keep")); H("tf:live").delete("orcl|keep");
+    ok(ox.status === "closed" && ox.how === "take profit" && ox.exitPx === 106.85 && ox.exitR === 0.94 && ox.exitTo && ox.exitTo.kind === "sr", "a take-profit reached mid-candle closes the trade right away, at the target (ORCL: 106.85, +0.94R)", JSON.stringify({ s: ox.status, px: ox.exitPx, r: ox.exitR })); }
   { // HOOD closed where her rule exits it (a 4-hour close above the safety line, Wed Nov 25).
     H("tf:live").set("hood|keep", JSON.stringify({ key: "HOOD|4H|break & retest|short|1795444200", view: "4H", sym: "HOOD", kind: "stocks", tf: "4H", setup: "break & retest", dir: "short", entry: 67.54, stop: 71.38, risk: 3.84, t: 1795444200, status: "open", nowR: 0, rv: "3", linePts: { t0: 1, p0: 1, t1: 2, p1: 2 }, opt: { mid: 9.2 } }));
     db.delete("tf:lastrun"); await invoke("api/notify.js", "GET");

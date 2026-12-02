@@ -23,6 +23,8 @@ function reply(res, obj) {
   res.end(JSON.stringify(obj));
 }
 
+// "8:30 AM CT" style time of a candle's open, for alerts (her charts in Chicago time, like the site).
+const ctCandle = (t) => new Date(t * 1000).toLocaleString("en-US", { timeZone: "America/Chicago", weekday: "short", hour: "numeric", minute: "2-digit" }) + " CT";
 // Points A and B of a callout's trend line (the one it broke or tagged) and its safety line, with the candle
 // times and prices, so they can be drawn exactly on TradingView.
 function ptsOf(s) {
@@ -234,6 +236,15 @@ module.exports = async function handler(req, res) {
           await S.hsetJSON("tf:live", lk, x);
           continue;
         }
+        // Same for the take-profit: reached mid-candle, the trade is over at the target (not an hour or a candle later).
+        const tgLv = s && s.status === "open" && s.target && s.target.price != null ? s.target.price : null;
+        if (!retro && !x.held && tgLv != null && m.price > 0 && sign * (m.price - tgLv) >= 0) {
+          const r = Math.round(((sign * (tgLv - x.entry)) / x.risk) * 100) / 100;
+          Object.assign(x, { status: "closed", exitR: r, exitPx: tgLv, closedAt: Date.now(), how: "take profit", ...(s.target.tf === "S/R" ? { exitTo: { kind: "sr", price: tgLv, touches: s.target.touches } } : {}) });
+          exits += await sendAll(toView, { title: "Exit " + name + ": " + R1(r), tag: "exit-" + x.key, url: "/", body: "Target reached at " + tgLv + " (" + (s.target.tf === "S/R" ? "support/resistance level" : s.target.tf + " trendline") + ", price " + m.price + "). Trade over: " + R1(r) + "." });
+          await S.hsetJSON("tf:live", lk, x);
+          continue;
+        }
       }
       // 1. Crude: she gets out before the contract switches. Close the trade the day before the front contract's
       //    last trading day, at today's price, and tell the phone.
@@ -284,7 +295,7 @@ module.exports = async function handler(req, res) {
         const dd = (t) => new Date(t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" });
         const hit = s.exitTo ? (s.exitTo.kind === "sr" ? (x.dir === "long" ? "Resistance" : "Support") + " reached at " + s.exitTo.price + " (price turned there " + s.exitTo.touches + " times)" : "The " + s.exitTo.tf + " trendline (" + dd(s.exitTo.t0) + " to " + dd(s.exitTo.t1) + ") reached") : null;
         exits += await sendAll(toView, { title: "Exit " + name + ": " + R1(s.exitR), tag: "exit-" + x.key, url: "/",
-          body: (s.exitHow === "stop order" ? "Stop order hit" : s.exitHow === "take profit" ? hit || "Target reached (a bigger-timeframe trendline or support/resistance level)" : "A " + x.tf + " candle closed through the safety line") + (s.exitPx != null ? " at " + s.exitPx : "") + ". Trade over: " + R1(s.exitR) + "." });
+          body: (s.exitHow === "stop order" ? "Stop order hit" : s.exitHow === "take profit" ? hit || "Target reached (a bigger-timeframe trendline or support/resistance level)" : "A " + x.tf + " candle closed through the safety line") + (s.exitPx != null ? " at " + s.exitPx : "") + (s.exitCandle ? " on the " + ctCandle(s.exitCandle) + " " + x.tf + " candle" : "") + ". Trade over: " + R1(s.exitR) + "." });
       } else if (s) {
         x.nowR = s.nowR;
         if (s.target) x.target = s.target; // the latest target line (it moves with the line), for "why it exited"

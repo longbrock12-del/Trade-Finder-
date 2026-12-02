@@ -50,7 +50,7 @@ const CHART_AGE = 26 * 3600; // charts are sent only for live callouts this rece
 const ZOOM = 500;         // daily candles (about 2 years) for the zoomed-out chart
 // Candles per trading day, for each chart: futures trade ~23 hours, stocks 6.5.
 const PER_DAY = { futures: { "4H": 6, "1H": 23 }, stocks: { "4H": 2, "1H": 7 } };
-let PPD_1H = null; // tests only (?ppd=): candles per day when the "1H" chart is fed 15- or 30-minute candles
+let PPD_1H = null, BOUNCE_REAL = null; // BOUNCE_REAL (tests, ?breal=): how close (ATR) a bounce's wick must come to the line // tests only (?ppd=): candles per day when the "1H" chart is fed 15- or 30-minute candles
 // Dollars per 1.00 move for one contract, so callouts can show risk per contract.
 // $ per 1.00 move, per contract. Micros: gold 10 oz, crude 100 bbl, silver 1,000 oz, copper 2,500 lb.
 const POINT_VALUE = { "MGC=F": 10, "MCL=F": 100, "SIL=F": 1000, "MHG=F": 2500, "GC=F": 100, "CL=F": 1000, "SI=F": 5000, "HG=F": 25000 };
@@ -383,6 +383,7 @@ function events(S, from, last) {
       if (!ln) return;
       const v = val(ln, x), w = long ? b[i].l : b[i].h;
       if (!touches(w, v, S.A[i], long) || (long ? b[i].c <= v : b[i].c >= v)) return;
+      if (BOUNCE_REAL != null && (long ? w - v : v - w) > BOUNCE_REAL * S.A[i]) return; // tests: the wick must really reach the line
       const tp = taps(S, ln, i - 2, long);
       if (tp.length < 2) return;
       // A fresh tap: the line wasn't touched in the 6 candles before (her 6+ candles between taps).
@@ -452,7 +453,7 @@ function callout(s, e, last, live, px) {
       const lineV = htf ? val(htf, s.x0 + last + 1) : null, useSr = srP != null && (lineV == null || (e.long ? srP < lineV : srP > lineV)), p = useSr ? srP : lineV;
       return { price: px(p), tf: useSr ? "S/R" : tfOfLine(htf, tf), ...(useSr ? { touches: srN } : {}), r: r2(((e.long ? 1 : -1) * (p - ent)) / risk, 1) };
     })() : null,
-    entryT: b[from].e, exitT: out.at == null ? null : b[out.at].e, entryRaw: ent, riskRaw: risk, exitTo,
+    entryT: b[from].e, exitT: out.at == null ? null : b[out.at].e, exitCandle: out.at == null ? null : b[out.at].t, /* when the exit candle opened */ entryRaw: ent, riskRaw: risk, exitTo,
     status: far ? "too-far" : out.status, closedAt: out.at, exitPx: px(out.px), exitR: out.px == null ? null : r2((sign * (out.px - ent)) / risk, 2),
     nowR: r2((sign * (live - ent)) / risk, 2), liveThrough: out.status === "open" && (e.long ? live < out.stop : live > out.stop),
     note: far ? "Break closed too far from the safety line (risk over " + FAR_ATR + " ATR). Her rule: skip it." : c.late ? "Safety line formed after the break. Entry is that later close." : null };
@@ -888,7 +889,7 @@ function scanCore(hChart, dChart, opts = {}) {
 // or shortest line (gap, in candles). Put back right after; scanning is synchronous, so nothing else sees them.
 function scan(hChart, dChart, opts = {}) {
   if (!opts.rules) return scanCore(hChart, dChart, opts);
-  const saved = [TOUCH_ATR, MIN_GAP, SHORT_ATR, HOLD, PIVOT, FAR_ATR, WICK_OK, WICK_ATR, KEEP_LINE, PPD_1H, STOP_ROOM];
+  const saved = [TOUCH_ATR, MIN_GAP, SHORT_ATR, HOLD, PIVOT, FAR_ATR, WICK_OK, WICK_ATR, KEEP_LINE, PPD_1H, STOP_ROOM, BOUNCE_REAL];
   try {
     if (opts.rules.touch != null) TOUCH_ATR = opts.rules.touch;
     if (opts.rules.gap != null) MIN_GAP = opts.rules.gap;
@@ -899,9 +900,10 @@ function scan(hChart, dChart, opts = {}) {
     if (opts.rules.wick != null) { WICK_OK = !!opts.rules.wick; if (opts.rules.wick > 0 && opts.rules.wick !== true && opts.rules.wick !== 1) WICK_ATR = opts.rules.wick; } // ?wick=0: the old drawing; ?wick=0.1: allowance in ATR
     if (opts.rules.keep != null) KEEP_LINE = !!opts.rules.keep; // ?keep=0: the old trailing (only the newest line moves the stop)
     if (opts.rules.ppd != null) PPD_1H = opts.rules.ppd;
-    if (opts.rules.room != null) STOP_ROOM = opts.rules.room; // tests: stop distance past the safety line, in ATR
+    if (opts.rules.room != null) STOP_ROOM = opts.rules.room;
+    if (opts.rules.breal != null) BOUNCE_REAL = opts.rules.breal; // tests: stop distance past the safety line, in ATR
     return scanCore(hChart, dChart, opts);
-  } finally { [TOUCH_ATR, MIN_GAP, SHORT_ATR, HOLD, PIVOT, FAR_ATR, WICK_OK, WICK_ATR, KEEP_LINE, PPD_1H, STOP_ROOM] = saved; }
+  } finally { [TOUCH_ATR, MIN_GAP, SHORT_ATR, HOLD, PIVOT, FAR_ATR, WICK_OK, WICK_ATR, KEEP_LINE, PPD_1H, STOP_ROOM, BOUNCE_REAL] = saved; }
 }
 
 const setWick = (on) => { WICK_OK = !!on; }; // tests: switch the live drawing on or off
