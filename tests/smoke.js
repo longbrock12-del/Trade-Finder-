@@ -460,8 +460,7 @@ async function optionsTests() {
     const l1 = await tcall("/api/trades?s=AAPL&tf=4H&look=1"), n1 = yahoo, l2 = await tcall("/api/trades?s=AAPL&tf=4H&look=1");
     delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN; global.fetch = saved;
     ok(l1.status === 200 && l2.status === 200 && n1 > 0 && yahoo === n1 && l2.body.markets[0].sym === "AAPL", "saving CPU: a repeat Look up comes from the database (no rescan)", "Yahoo fetches " + n1 + " then " + yahoo); }
-  { const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/stats.yml"), "utf8"), sc = fs.readFileSync(path.join(ROOT, "scripts/stats2y.js"), "utf8");
-    ok(/workflow_dispatch/.test(wf) && /secrets\.KV_REST_API_URL/.test(wf) && /secrets\.KV_REST_API_TOKEN/.test(wf) && /scripts\/stats2y\.js/.test(wf) && /scan\?stats=1/.test(sc) && /trades\?stats=1/.test(sc), "saving CPU: the 2-year numbers are worked out weekly on GitHub Actions and saved to the database"); }
+  ok(!fs.existsSync(path.join(ROOT, ".github/workflows/stats.yml")) && !fs.existsSync(path.join(ROOT, "scripts/stats2y.js")), "nothing runs on GitHub Actions: the 2-year numbers are worked out on Vercel when the saved ones run out (kept a week)");
   { // Back on Vercel: no alert job on GitHub (GitHub's Actions terms), and saved scans are keyed by the last 4-hour candle close.
     const HRc = require(path.join(ROOT, "api/_hours.js")), at = (iso) => new Date(HRc.lastClose(false, Date.parse(iso)) * 1000).toISOString(), atF = (iso) => new Date(HRc.lastClose(true, Date.parse(iso)) * 1000).toISOString();
     ok(!fs.existsSync(path.join(ROOT, ".github/workflows/notify.yml")) && !fs.existsSync(path.join(ROOT, ".github/workflows/keepalive.yml")) && !fs.existsSync(path.join(ROOT, "scripts/notify-job.js")), "the alert check no longer runs on GitHub (no notify or keep-active workflow)");
@@ -471,7 +470,7 @@ async function optionsTests() {
     ok(atF("2026-12-03T03:05:00Z") === "2026-12-03T03:00:00.000Z" && atF("2026-12-02T22:30:00Z") === "2026-12-02T22:00:00.000Z" && atF("2026-12-02T19:10:00Z") === "2026-12-02T19:00:00.000Z" && atF("2026-12-05T15:00:00Z") === "2026-12-04T22:00:00.000Z",
       "futures: the last candle close is 10 PM, 2 AM, 6 AM, 10 AM, 2 PM or 5 PM New York; over the weekend it stays Friday's 5 PM", [atF("2026-12-03T03:05:00Z"), atF("2026-12-02T22:30:00Z"), atF("2026-12-05T15:00:00Z")].join(" "));
     const scSrc = fs.readFileSync(path.join(ROOT, "api/scan.js"), "utf8"), trSrc = fs.readFileSync(path.join(ROOT, "api/trades.js"), "utf8");
-    ok(/"tf:cache:scan3:" \+ tfs\.join\(","\) \+ ":" \+ HRS\.lastClose\(false\)/.test(scSrc) && /"tf:cache:fut3:" \+ tfs\.join\(","\) \+ ":" \+ H\.lastClose\(true\)/.test(trSrc), "saving CPU: each market is scanned once per 4-hour candle (saved scans keyed by the last close)"); }
+    ok(/"tf:cache:scan3:" \+ tfs\.join\(","\) \+ ":" \+ \(tfs\.includes\("1H"\) \? HRS\.closesKey\(tfs\) : HRS\.lastClose\(false\)\)/.test(scSrc) && /"tf:cache:t3:" \+ list\.join\(","\).*H\.closesKey\(tfs\)/.test(trSrc), "saving CPU: each market is scanned once per 4-hour candle (saved scans keyed by the last close)"); }
   { const vj = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8"));
     ok(/git diff --quiet HEAD\^ HEAD/.test(vj.ignoreCommand || "") && /exclude\)tests/.test(vj.ignoreCommand) && vj.functions && vj.functions["api/scan.js"], "saving CPU: Vercel skips rebuilding when only tests or notes change (vercel.json kept)"); }
   { // Cboe down: the options API falls back to Nasdaq's chain.
@@ -1034,13 +1033,22 @@ async function alertTests() {
     const mon = Date.parse("2026-11-23T15:00:00Z"), SYM = Symbol.for("@vercel/request-context"), waits = [], keepCtx = globalThis[SYM], saved = global.fetch, realNow = Date.now;
     globalThis[SYM] = { get: () => ({ waitUntil: (p) => waits.push(p) }) };
     global.fetch = fetcher; Date.now = () => mon; process.env.KV_REST_API_URL = "https://kv.test"; process.env.KV_REST_API_TOKEN = "t"; process.env.TF_ALL_HOURS = "";
-    db.delete("tf:lastrun");
+    db.delete("tf:lastrun"); db.delete("tf:checked");
     let r0;
     try {
       r0 = await new Promise((r) => { const res = { statusCode: 200, setHeader() {}, end(b) { r(JSON.parse(b)); } }; require(path.join(ROOT, "api/notify.js"))({ method: "GET", url: "/api/notify", headers: { host: "x.test" } }, res); });
       await Promise.all(waits);
     } finally { globalThis[SYM] = keepCtx; global.fetch = saved; Date.now = realNow; delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN; }
     ok(r0.started === true && waits.length === 1 && db.has("tf:lastrun"), "on Vercel the alert check answers \"started\" right away and does the work after (waitUntil), so the 30-second scheduler doesn't cut it off", JSON.stringify(r0) + " waits " + waits.length); }
+  { // Once per candle: a second call with no new candle close stops after a few database reads.
+    global.__hours = true; db.delete("tf:lastrun"); db.delete("tf:checked");
+    const g1 = await invoke2("api/notify.js", "GET", Date.parse("2026-11-23T15:10:00Z")); db.delete("tf:lastrun");
+    const g2 = await invoke2("api/notify.js", "GET", Date.parse("2026-11-23T15:40:00Z")); db.delete("tf:lastrun");
+    const g3 = await invoke2("api/notify.js", "GET", Date.parse("2026-11-23T19:10:00Z")); delete global.__hours;
+    ok(g1.body.ran === true && g2.body.ran === false && /no new candle/.test(g2.body.reason) && g3.body.ran === true, "the alert check does its work once per candle close; calls in between stop right away (page loads cost almost nothing)", [g1.body, g2.body, g3.body].map((x) => JSON.stringify(x)).join(" | ")); }
+  { const vj = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8")), html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+    ok(Array.isArray(vj.crons) && vj.crons.length === 1 && vj.crons[0].path === "/api/notify" && /^\d+ \d+ \* \* [\d-]+$/.test(vj.crons[0].schedule) && /fetch\("\/api\/notify"/.test(html),
+      "the alert check runs when the page loads, plus once a day from Vercel's scheduler (the free plan allows one run a day)", JSON.stringify(vj.crons)); }
   { // 1. Crude: closed the day before the front contract's last trading day. 2. Stocks: earnings in 2 days -> one warning.
     const TLx = require(path.join(ROOT, "api/_trendlines.js"));
     ok(TLx.crudeDaysLeft("2026-11-19") === 1 && TLx.crudeDaysLeft("2026-11-20") === 0 && TLx.crudeDaysLeft("2026-11-23") === null, "crude: trading days left before the contract switch (Nov 2026: last day Nov 20)");

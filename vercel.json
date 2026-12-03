@@ -11,5 +11,11 @@
       "maxDuration": 60
     }
   },
-  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- . ':(exclude)tests' ':(exclude)*.md' ':(exclude).github' ':(exclude)scripts'"
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- . ':(exclude)tests' ':(exclude)*.md' ':(exclude).github' ':(exclude)scripts'",
+  "crons": [
+    {
+      "path": "/api/notify",
+      "schedule": "10 21 * * 1-5"
+    }
+  ]
 }

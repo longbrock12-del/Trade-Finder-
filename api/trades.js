@@ -116,17 +116,12 @@ async function handler(req, res) {
   // ?ct=<time>&cd=long|short: one callout the site sent earlier, with its chart (the tracking box).
   const ct = Number(sp.get("ct")), tradeAt = one && ct > 0 && ["long", "short"].includes(sp.get("cd")) ? { t: ct, dir: sp.get("cd") } : null;
   const tfs = chartsFrom(req), watchCharts = sp.get("wchart") === "1" && one, lookup = sp.get("look") === "1" && one; // one market: its watch-line charts / a look-up chart
-  // The futures page data (no s=): saved once per 4-hour candle, keyed by the last futures candle close (10 PM, 2 AM,
-  // 6 AM, 10 AM, 2 PM, 5 PM New York), so only the first request after a close scans (Vercel's free plan).
-  const H = require("./_hours.js"), fk = !q && !tradeAt && !watchCharts && !lookup ? "tf:cache:fut3:" + tfs.join(",") + ":" + H.lastClose(true) : null;
-  const job = process.env.TF_JOB === "1"; // the hourly GitHub job: always a fresh scan, kept 15 minutes
-  if (fk && ST.config() && !job) { try { const v = await ST.one("GET", fk); if (v) return send(res, 200, 300, JSON.parse(v)); } catch (e) { /* scan below */ } }
-  // One symbol (Look up, a watch chart, a tracked trade's chart): kept too, 15 minutes while its market trades
-  // (5 for futures), and until it opens again while it's closed, so repeat look-ups and refreshes cost nothing.
-  const fut1 = one && /=F$/.test(list[0]), open1 = fut1 ? H.futuresOpen() : H.stocksOpen();
-  const ok1 = one && q ? "tf:cache:one:" + list[0] + ":" + tfs.join(",") + ":" + (lookup ? "L" : "") + (watchCharts ? "W" : "") + (tradeAt ? tradeAt.t + tradeAt.dir : "") + ":" + (open1 ? "open" : "closed") : null;
-  const ttl1 = open1 ? (fut1 ? 300 : 900) : H.secsToOpen(fut1 ? H.futuresOpen : H.stocksOpen);
-  if (ok1 && ST.config()) { try { const v = await ST.one("GET", ok1); if (v) return send(res, 200, open1 ? 300 : 3600, JSON.parse(v)); } catch (e) { /* scan below */ } }
+  // Every request (the page's symbols, the futures list, a look-up, a watch chart, a tracked trade's chart) is saved
+  // once per candle close: the key holds the symbols, the chart setting and the last 4-hour closes (half-hourly with
+  // the 1-hour chart), so only the first request after a close scans and the rest read the database (Vercel's free plan).
+  const H = require("./_hours.js");
+  const fk = "tf:cache:t3:" + list.join(",") + ":" + tfs.join(",") + ":" + (lookup ? "L" : "") + (watchCharts ? "W" : "") + (tradeAt ? tradeAt.t + tradeAt.dir : "") + ":" + H.closesKey(tfs);
+  if (ST.config()) { try { const v = await ST.one("GET", fk); if (v) return send(res, 200, 300, JSON.parse(v)); } catch (e) { /* scan below */ } }
   const markets = await Promise.all(list.map(async (sym) => {
     try {
       // A micro's support/resistance levels use its full-size contract's 10 years of daily candles.
@@ -137,8 +132,7 @@ async function handler(req, res) {
   const okCount = markets.filter((m) => !m.error).length;
   // Cached 5 minutes while futures trade (or for stock look-ups), 1 hour over the weekend and daily break.
   const body = { at: Date.now(), markets };
-  if (ok1 && okCount === 1 && ST.config()) { try { await ST.one("SET", ok1, JSON.stringify(body), "EX", String(ttl1)); } catch (e) { /* still send it */ } }
-  if (fk && okCount === markets.length && ST.config()) { try { await ST.one("SET", fk, JSON.stringify(body), "EX", String(4 * 86400)); } catch (e) { /* still send it */ } }
+  if (okCount === markets.length && ST.config()) { try { await ST.one("SET", fk, JSON.stringify(body), "EX", String(4 * 86400)); } catch (e) { /* still send it */ } }
   send(res, okCount ? 200 : 502, !okCount ? 0 : markets.every((m) => /=F$/.test(m.sym)) && !H.futuresOpen() ? 3600 : 300, body);
 }
 

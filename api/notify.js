@@ -1,5 +1,7 @@
-// Trade Finder - GET /api/notify: the check behind phone alerts, called by an outside scheduler (cron-job.org) a few
-// minutes after each 4-hour candle closes (stocks 1:30 and 4:00 PM, futures 10 PM, 2 AM, 6 AM, 10 AM, 2 PM, 5 PM New York).
+// Trade Finder - GET /api/notify: the check behind phone alerts, run on Vercel. Called by the page each time it loads
+// or refreshes, and once a day by Vercel's scheduler (vercel.json; the free plan allows one run a day). It only does
+// work once per 4-hour candle close (stocks 1:30 and 4:00 PM, futures 10 PM, 2 AM, 6 AM, 10 AM, 2 PM, 5 PM New York):
+// any other call costs one database read.
 // 1. New "Get in now" callouts: push one alert per callout to each phone (on that phone's chart setting).
 // 2. Watch-line alerts: when price reaches a line someone asked about, alert once and remove it.
 // 3. Live track record: every callout that was sent is saved, and updated until it closes, with exit alerts
@@ -43,7 +45,7 @@ function ptsOf(s) {
   if (s.chart && pick(s.chart.safety)) o.safetyPts = pick(s.chart.safety);
   return o;
 }
-// The scheduler (cron-job.org) hangs up after 30 seconds, and Vercel may stop a function once its caller is gone.
+// The page doesn't wait for it, and Vercel may stop a function once its caller is gone.
 // So on Vercel the check answers "started" at once and does its work after, through Vercel's waitUntil (the same
 // thing @vercel/functions' waitUntil calls; it keeps the function alive up to its maxDuration, 120 s in vercel.json).
 // Anywhere else (tests, a local server) it runs before answering.
@@ -61,9 +63,14 @@ async function check(req, res) {
   // Friday 5 PM to Sunday 6 PM (New York): both markets are closed, so there's nothing to scan or manage.
   if (HR.weekend(Date.now()) && process.env.TF_ALL_HOURS !== "1") return reply(res, { ran: false, reason: "weekend: markets closed" });
   try {
+    const subs = await S.hgetallJSON("tf:subs"), live = await S.hgetallJSON("tf:live");
+    // Nothing new since the last full check (no candle has closed on the charts in use): stop here (3 database reads).
+    const usesTf = Object.values(subs).map((x) => (x.prefs && x.prefs.tf) || "4H").concat(Object.values(live).filter((x) => x.status === "open").map((x) => x.view || "4H"));
+    const closes = HR.closesKey(usesTf), allHrs = process.env.TF_ALL_HOURS === "1";
+    if (!allHrs && (await S.one("GET", "tf:checked")) === closes) return reply(res, { ran: false, reason: "no new candle" });
     if (!(await S.one("SET", "tf:lastrun", String(Date.now()), "NX", "EX", 540))) return reply(res, { ran: false, reason: "ran recently" });
     const base = "https://" + (req.headers["x-forwarded-host"] || req.headers.host);
-    const subs = await S.hgetallJSON("tf:subs"), live = await S.hgetallJSON("tf:live"), keys = await vapid(), subject = subjectOf(req);
+    const keys = await vapid(), subject = subjectOf(req);
     const now = Date.now() / 1000;
     // TF_JOB=1 (tests; it once ran on GitHub Actions): the scans run right here instead of over HTTP: each site
     // function is called in this process, and what it works out is saved to the database for the site to show.
@@ -347,6 +354,7 @@ async function check(req, res) {
       if (x.status === "open") { x.seen = nowS; if (s && s.status === "open") delete x.held; } // last time it was seen running
       await S.hsetJSON("tf:live", lk, x);
     }
+    if (!allHrs) await S.one("SET", "tf:checked", closes, "EX", String(7 * 86400)); // done for this candle
     reply(res, { ran: true, notified, alerted, exits, dropped, phones: Object.keys(subs).length, scanned: { stocks: runStocks, futures: runFut } });
   } catch (e) {
     reply(res, { ran: false, error: e.message || "failed" });

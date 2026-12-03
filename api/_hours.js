@@ -27,6 +27,12 @@ function lastClose(isFuture, ms = Date.now()) {
   }
   return t;
 }
+// One key for "which candles have closed": changes only when a 4-hour candle closes (futures or stocks), or with
+// the 1-hour chart in use, every half hour (futures 1-hour candles close on the hour, stocks' on the half hour).
+function closesKey(tfs, ms = Date.now()) {
+  const k = lastClose(true, ms) + "|" + lastClose(false, ms);
+  return (tfs || []).includes("1H") ? k + "|h" + Math.floor((ms / 1000 - CLOSE_LAG) / 1800) : k;
+}
 // Which 4-hour stock candle has most recently closed today ("a" none yet, "b" the 9:30 one, "c" the 1:30 one).
 function stockCandle(ms) { const t = ny(ms); return t.day + (t.mins < 810 ? "a" : t.mins < 960 ? "b" : "c"); }
 // The weekend: from Friday's 5 PM futures close to Sunday's 6 PM open, both markets are shut. Nothing runs then.
@@ -51,4 +57,4 @@ function candlesBetween(a, b, isFuture) {
   }
   return n;
 }
-module.exports = { ny, stocksOpen, futuresOpen, stockCandle, weekend, secsToOpen, candlesBetween, lastClose };
+module.exports = { ny, stocksOpen, futuresOpen, stockCandle, weekend, secsToOpen, candlesBetween, lastClose, closesKey };

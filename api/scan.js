@@ -101,7 +101,7 @@ async function handler(req, res) {
   // the last candle close (1:30 PM or 4:00 PM New York), so the first request after a close scans the 110 stocks
   // and every other page load and alert check until the next close reads the saved result. Prices on the page
   // are as of that close. Kept 4 days at most (a new key takes over at each close).
-  const liveKey = testMode ? null : "tf:cache:scan3:" + tfs.join(",") + ":" + HRS.lastClose(false);
+  const liveKey = testMode ? null : "tf:cache:scan3:" + tfs.join(",") + ":" + (tfs.includes("1H") ? HRS.closesKey(tfs) : HRS.lastClose(false));
   const job = process.env.TF_JOB === "1", keepFor = 4 * 86400;
   if (liveKey && ST.config() && !job) { try { const v = await ST.one("GET", liveKey); if (v) return send(res, 200, 300, JSON.parse(v)); } catch (e) { /* scan below */ } }
   if (rules && (Number.isNaN(touch) || Number.isNaN(gap) || Number.isNaN(short) || Number.isNaN(hold) || Number.isNaN(pivot) || Number.isNaN(cost))) return send(res, 400, 0, { error: "touch must be 0.02-1 (ATR), gap 2-20 (candles), short 0-1 (ATR), hold 0-6 (candles), pivot 1-5 (candles), cost 0-1 (R)" });

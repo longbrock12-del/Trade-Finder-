@@ -308,6 +308,10 @@ async function load() {
   fetch("/api/earnings" + (extraStocks.length ? "?s=" + encodeURIComponent(extraStocks.join(",")) : "")).then((r) => r.json()).then((n) => { earnings = n.earnings || {}; render(); }).catch(() => {});
   await Promise.all([fut, stk, nws]);
   scanning = false; loading = false; merge(); render();
+  // The alert check (new callouts, phone alerts, trailing stops, exits) runs on Vercel when someone opens the site:
+  // it only does work once per candle close and answers right away, so this costs almost nothing. After the page's
+  // own data is in, so it reuses the saved scans.
+  fetch("/api/notify", { cache: "no-store" }).catch(() => {});
 }
 
 function callouts() {
