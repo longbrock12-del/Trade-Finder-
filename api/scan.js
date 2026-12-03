@@ -97,13 +97,13 @@ async function handler(req, res) {
   const futTest = sp.get("market") === "futures";
   if ((rules || yr != null || futTest || split || listOn) && !range) return send(res, 400, 0, { error: "years must be 0.5, 1 or 2" });
   const testMode = !!(rules || yr != null || futTest || split || listOn), list = futTest ? FUT_TEST : UNIVERSE, hourRange = testMode ? range : "6mo";
-  // The live scan: kept in the database too (15 minutes while the market is open, 3 hours when it's closed),
-  // so page loads and deploys don't rescan 110 stocks.
-  const liveKey = testMode ? null : "tf:cache:scan2:" + tfs.join(",") + ":" + (HRS.stocksOpen() ? "open" : "closed"); // the hourly GitHub job refreshes it (scan2: saved scans from before Take Profit 2.0/3.0 are skipped)
-  // While closed, the result stays good until the next open (overnight, or Friday close to Monday).
-  // Saved by the hourly GitHub job (TF_JOB): kept 65 minutes, until its next run, so page loads never rescan on Vercel.
-  const job = process.env.TF_JOB === "1", keepFor = HRS.stocksOpen() ? (job ? 3900 : 900) : HRS.secsToOpen(HRS.stocksOpen);
-  if (liveKey && ST.config() && !job) { try { const v = await ST.one("GET", liveKey); if (v) return send(res, 200, HRS.stocksOpen() ? 900 : 10800, JSON.parse(v)); } catch (e) { /* scan below */ } }
+  // The live scan, saved in the database once per 4-hour candle (Vercel's free plan: 4 CPU hours a month). The key is
+  // the last candle close (1:30 PM or 4:00 PM New York), so the first request after a close scans the 110 stocks
+  // and every other page load and alert check until the next close reads the saved result. Prices on the page
+  // are as of that close. Kept 4 days at most (a new key takes over at each close).
+  const liveKey = testMode ? null : "tf:cache:scan3:" + tfs.join(",") + ":" + HRS.lastClose(false);
+  const job = process.env.TF_JOB === "1", keepFor = 4 * 86400;
+  if (liveKey && ST.config() && !job) { try { const v = await ST.one("GET", liveKey); if (v) return send(res, 200, 300, JSON.parse(v)); } catch (e) { /* scan below */ } }
   if (rules && (Number.isNaN(touch) || Number.isNaN(gap) || Number.isNaN(short) || Number.isNaN(hold) || Number.isNaN(pivot) || Number.isNaN(cost))) return send(res, 400, 0, { error: "touch must be 0.02-1 (ATR), gap 2-20 (candles), short 0-1 (ATR), hold 0-6 (candles), pivot 1-5 (candles), cost 0-1 (R)" });
   let next = 0;
   async function worker() {

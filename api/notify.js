@@ -1,4 +1,5 @@
-// Trade Finder - GET /api/notify: the 15-minute check behind phone alerts (called by a GitHub schedule).
+// Trade Finder - GET /api/notify: the check behind phone alerts, called by an outside scheduler (cron-job.org) a few
+// minutes after each 4-hour candle closes (stocks 1:30 and 4:00 PM, futures 10 PM, 2 AM, 6 AM, 10 AM, 2 PM, 5 PM New York).
 // 1. New "Get in now" callouts: push one alert per callout to each phone (on that phone's chart setting).
 // 2. Watch-line alerts: when price reaches a line someone asked about, alert once and remove it.
 // 3. Live track record: every callout that was sent is saved, and updated until it closes, with exit alerts
@@ -51,7 +52,7 @@ module.exports = async function handler(req, res) {
     const base = "https://" + (req.headers["x-forwarded-host"] || req.headers.host);
     const subs = await S.hgetallJSON("tf:subs"), live = await S.hgetallJSON("tf:live"), keys = await vapid(), subject = subjectOf(req);
     const now = Date.now() / 1000;
-    // On GitHub Actions (TF_JOB=1, scripts/notify-job.js) the scans run right here instead of on Vercel: each site
+    // TF_JOB=1 (tests; it once ran on GitHub Actions): the scans run right here instead of over HTTP: each site
     // function is called in this process, and what it works out is saved to the database for the site to show.
     const get = process.env.TF_JOB === "1" ? localGet : (path) => fetch(base + path, { signal: AbortSignal.timeout(55000) }).then((r) => r.json()).catch(() => ({}));
     // Prices and callouts for each chart setting in use (or tracked in the live record).
@@ -67,11 +68,6 @@ module.exports = async function handler(req, res) {
     for (const tf of tfs) {
       const [a, b] = await Promise.all([runFut ? get("/api/trades?tf=" + tf) : {}, runStocks ? get("/api/scan?tf=" + tf) : {}]);
       byTf[tf] = (a.markets || []).concat(b.markets || []).filter((m) => !m.error);
-    }
-    // On GitHub, after the stock close: save the closing stock scan once (kept until the next open), so the first
-    // page load of the evening doesn't make Vercel scan 110 stocks itself.
-    if (process.env.TF_JOB === "1" && !runStocks && !HR.stocksOpen(nowMs)) {
-      for (const tf of tfs) { if (!(await S.one("EXISTS", "tf:cache:scan2:" + tf + ":closed"))) await get("/api/scan?tf=" + tf); }
     }
     // Symbols with line alerts or open live trades that aren't in those lists (e.g. a stock with no setup now).
     for (const tf of tfs) {

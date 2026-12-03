@@ -462,13 +462,16 @@ async function optionsTests() {
     ok(l1.status === 200 && l2.status === 200 && n1 > 0 && yahoo === n1 && l2.body.markets[0].sym === "AAPL", "saving CPU: a repeat Look up comes from the database (no rescan)", "Yahoo fetches " + n1 + " then " + yahoo); }
   { const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/stats.yml"), "utf8"), sc = fs.readFileSync(path.join(ROOT, "scripts/stats2y.js"), "utf8");
     ok(/workflow_dispatch/.test(wf) && /secrets\.KV_REST_API_URL/.test(wf) && /secrets\.KV_REST_API_TOKEN/.test(wf) && /scripts\/stats2y\.js/.test(wf) && /scan\?stats=1/.test(sc) && /trades\?stats=1/.test(sc), "saving CPU: the 2-year numbers are worked out weekly on GitHub Actions and saved to the database"); }
-  { // The hourly check on GitHub: the site's functions run in that process (no calls to Vercel), and the workflow runs it.
-    const NJ = require(path.join(ROOT, "api/notify.js")), bad = await NJ.localGet("/api/options?sym=GC%3DF&dir=long&entry=1&stop=2"), none = await NJ.localGet("/nothing");
-    const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/notify.yml"), "utf8"), job = fs.readFileSync(path.join(ROOT, "scripts/notify-job.js"), "utf8");
-    ok(/futures/.test(bad.error || "") && Object.keys(none).length === 0 && /node scripts\/notify-job\.js/.test(wf) && !/curl/.test(wf) && /secrets\.KV_REST_API_TOKEN/.test(wf) && /TF_JOB = "1"/.test(job), "saving CPU: the hourly check runs on GitHub, calling the site's functions in its own process (not Vercel)", JSON.stringify(bad)); }
-  ok(/tf:cache:scan2:" \+ tf \+ ":closed"/.test(fs.readFileSync(path.join(ROOT, "api/notify.js"), "utf8")), "on GitHub, the closing stock scan is saved after the close, so evening page loads don't scan on Vercel");
-  { const ka = fs.readFileSync(path.join(ROOT, ".github/workflows/keepalive.yml"), "utf8");
-    ok(/cron: "41 14 1 \* \*"/.test(ka) && /contents: write/.test(ka) && /\.github\/keepalive/.test(ka), "a monthly job keeps the repository active, so GitHub doesn't turn off the scheduled jobs after 60 days"); }
+  { // Back on Vercel: no alert job on GitHub (GitHub's Actions terms), and saved scans are keyed by the last 4-hour candle close.
+    const HRc = require(path.join(ROOT, "api/_hours.js")), at = (iso) => new Date(HRc.lastClose(false, Date.parse(iso)) * 1000).toISOString(), atF = (iso) => new Date(HRc.lastClose(true, Date.parse(iso)) * 1000).toISOString();
+    ok(!fs.existsSync(path.join(ROOT, ".github/workflows/notify.yml")) && !fs.existsSync(path.join(ROOT, ".github/workflows/keepalive.yml")) && !fs.existsSync(path.join(ROOT, "scripts/notify-job.js")), "the alert check no longer runs on GitHub (no notify or keep-active workflow)");
+    // Wed Dec 2 2026, New York is UTC-5: 1:30 PM = 18:30Z, 4:00 PM = 21:00Z.
+    ok(at("2026-12-02T18:31:00Z") === "2026-12-01T21:00:00.000Z" && at("2026-12-02T18:33:00Z") === "2026-12-02T18:30:00.000Z" && at("2026-12-02T20:59:00Z") === "2026-12-02T18:30:00.000Z" && at("2026-12-02T21:05:00Z") === "2026-12-02T21:00:00.000Z" && at("2026-12-05T15:00:00Z") === "2026-12-04T21:00:00.000Z",
+      "stocks: the last candle close is 1:30 or 4:00 PM New York, 2 minutes late; over the weekend it stays Friday's 4:00 PM", [at("2026-12-02T18:31:00Z"), at("2026-12-02T18:33:00Z"), at("2026-12-05T15:00:00Z")].join(" "));
+    ok(atF("2026-12-03T03:05:00Z") === "2026-12-03T03:00:00.000Z" && atF("2026-12-02T22:30:00Z") === "2026-12-02T22:00:00.000Z" && atF("2026-12-02T19:10:00Z") === "2026-12-02T19:00:00.000Z" && atF("2026-12-05T15:00:00Z") === "2026-12-04T22:00:00.000Z",
+      "futures: the last candle close is 10 PM, 2 AM, 6 AM, 10 AM, 2 PM or 5 PM New York; over the weekend it stays Friday's 5 PM", [atF("2026-12-03T03:05:00Z"), atF("2026-12-02T22:30:00Z"), atF("2026-12-05T15:00:00Z")].join(" "));
+    const scSrc = fs.readFileSync(path.join(ROOT, "api/scan.js"), "utf8"), trSrc = fs.readFileSync(path.join(ROOT, "api/trades.js"), "utf8");
+    ok(/"tf:cache:scan3:" \+ tfs\.join\(","\) \+ ":" \+ HRS\.lastClose\(false\)/.test(scSrc) && /"tf:cache:fut3:" \+ tfs\.join\(","\) \+ ":" \+ H\.lastClose\(true\)/.test(trSrc), "saving CPU: each market is scanned once per 4-hour candle (saved scans keyed by the last close)"); }
   { const vj = JSON.parse(fs.readFileSync(path.join(ROOT, "vercel.json"), "utf8"));
     ok(/git diff --quiet HEAD\^ HEAD/.test(vj.ignoreCommand || "") && /exclude\)tests/.test(vj.ignoreCommand) && vj.functions && vj.functions["api/scan.js"], "saving CPU: Vercel skips rebuilding when only tests or notes change (vercel.json kept)"); }
   { // Cboe down: the options API falls back to Nasdaq's chain.
@@ -1023,7 +1026,6 @@ async function alertTests() {
     ok(wk.body.ran === false && /weekend/.test(wk.body.reason) && a1.length === 0 && HRx.weekend(sat) && HRx.weekend(Date.parse("2026-11-20T22:30:00Z")) && !HRx.weekend(Date.parse("2026-11-20T21:30:00Z")) && HRx.weekend(Date.parse("2026-11-22T22:30:00Z")) && !HRx.weekend(Date.parse("2026-11-22T23:30:00Z")),
       "weekend (Fri 5 PM to Sun 6 PM ET): the alert check does nothing at all", JSON.stringify(wk.body));
     ok(Math.round(HRx.secsToOpen(HRx.futuresOpen, sat) / 3600) === 32 && Math.round(HRx.secsToOpen(HRx.stocksOpen, sat) / 3600) === 48, "while closed, results are kept until the market next opens (Saturday 10 AM: futures 32 h, stocks 48 h)");
-    ok(/TZ=America\/New_York date/.test(fs.readFileSync(path.join(ROOT, ".github/workflows/notify.yml"), "utf8")), "the GitHub check skips calling the site over the weekend");
     db.delete("tf:lastrun"); await invoke2("api/notify.js", "GET", mon); const a2 = asks.slice(); asks = [];
     db.delete("tf:lastrun"); await invoke2("api/notify.js", "GET", monB); const a3 = asks.slice(); asks = [];
     fetcher = keepF; delete global.__hours;

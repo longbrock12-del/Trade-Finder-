@@ -15,6 +15,18 @@ function futuresOpen(ms) {
   if (t.wd === 6 || (t.wd === 5 && t.mins >= 1020) || (t.wd === 0 && t.mins < 1080)) return false;
   return !(t.mins >= 1020 && t.mins < 1080);
 }
+// When the most recent 4-hour candle closed (seconds), counted 2 minutes late so the price data has settled.
+// Stocks close a candle at 1:30 PM and 4:00 PM on weekdays; futures at 10 PM, 2 AM, 6 AM, 10 AM, 2 PM and 5 PM
+// while they trade. Saved scans are keyed by it: each market is scanned once per candle, whoever asks first.
+const CLOSE_LAG = 120;
+function lastClose(isFuture, ms = Date.now()) {
+  let t = Math.floor((ms / 1000 - CLOSE_LAG) / 1800) * 1800;
+  for (let k = 0; k < 4 * 48; k++, t -= 1800) {
+    const x = ny(t * 1000);
+    if (isFuture ? [1320, 120, 360, 600, 840, 1020].includes(x.mins) && futuresOpen(t * 1000 - 60000) : x.wd >= 1 && x.wd <= 5 && (x.mins === 810 || x.mins === 960)) return t;
+  }
+  return t;
+}
 // Which 4-hour stock candle has most recently closed today ("a" none yet, "b" the 9:30 one, "c" the 1:30 one).
 function stockCandle(ms) { const t = ny(ms); return t.day + (t.mins < 810 ? "a" : t.mins < 960 ? "b" : "c"); }
 // The weekend: from Friday's 5 PM futures close to Sunday's 6 PM open, both markets are shut. Nothing runs then.
@@ -39,4 +51,4 @@ function candlesBetween(a, b, isFuture) {
   }
   return n;
 }
-module.exports = { ny, stocksOpen, futuresOpen, stockCandle, weekend, secsToOpen, candlesBetween };
+module.exports = { ny, stocksOpen, futuresOpen, stockCandle, weekend, secsToOpen, candlesBetween, lastClose };
