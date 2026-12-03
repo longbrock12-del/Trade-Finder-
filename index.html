@@ -642,7 +642,6 @@ function card(m, s) {
   if (open) {
     // Stop Loss: the trailing stop's price (it trails the safety line, 0.25 ATR past it).
     plan.push(["Stop Loss", "a " + (s.tf || "4H") + " candle hits <b>" + num(s.stop, d) + "</b>"]);
-    if (s.line != null) plan.push(["Stop Loss 2", "a " + (s.tf || "4H") + " candle closes " + (s.dir === "long" ? "below " : "above ") + "<b>" + num(s.line, d) + "</b> (the safety line)"]);
   }
   const warns = (s.liveThrough ? '<div class="note warn">Price is through the safety line on the candle that\'s still forming. If it closes there, the trade is over.</div>' : "") +
     (s.mixed ? '<div class="note warn">Mixed signal: another line on this market says the opposite on the same candle. Be careful here.</div>' : "");
@@ -912,22 +911,9 @@ function openTrades() {
     // The safety line's two points, so it can be drawn on any chart (from today's scan, or what the alert check saved).
     const oc = wcharts["O" + x.sym + "|" + x.t + "|" + x.dir], ocC = oc && oc.s && oc.s.chart; // the trade's chart, once 📈 Chart was tapped
     const sp = (sg && sg.chart && sg.chart.safety && sg.chart.safety.t0 ? sg.chart.safety : null) || x.safetyPts || (ocC && ocC.safety && ocC.safety.t0 ? ocC.safety : null);
-    // Levels ahead of price, for reference (her exit is the safety line only): the bigger-timeframe trendlines and strong S/R levels
-    // (4+ turns), nearest first. The one the site uses is marked.
-    const chartNow = (sg && sg.chart) || ocC || null, ahead = (p) => price != null && sign * (p - price) > 0, rOf = (p) => (x.risk ? (sign * (p - x.entry)) / x.risk : null);
-    const tps = [];
-    ((chartNow && chartNow.lines) || []).forEach((l) => { if (["Daily", "Weekly", "Monthly"].includes(l.tf) && ahead(l.now)) tps.push({ p: l.now, what: l.tf + " trendline" }); });
-    ((chartNow && chartNow.levels) || x.levels || []).forEach((v) => { if (v.n >= 4 && ahead(v.p)) tps.push({ p: v.p, what: (x.dir === "long" ? "resistance" : "support") + " · turned " + v.n + "×" + (v.tests ? ", held " + Math.round((100 * v.held) / v.tests) + "%" : "") }); });
-    if (tg && ahead(tg.price) && !tps.some((q) => Math.abs(q.p - tg.price) < 1e-6 * Math.max(1, tg.price))) tps.push({ p: tg.price, what: tgName });
-    tps.sort((a, b) => sign * (a.p - b.p));
     // Exit plan in one box, a labelled row each (the same look as the callout cards).
     const plan = [];
     if (stop != null) plan.push(["Stop Loss", "a 4H candle hits <b>" + num(stop, d) + "</b>"]); // the trailing stop, 0.25 ATR past the safety line
-    if (line != null) plan.push(["Stop Loss 2", "a 4H candle closes " + (x.dir === "long" ? "below " : "above ") + "<b>" + num(line, d) + "</b> (the safety line)"]);
-    tps.slice(0, 5).forEach((q, k) => {
-      const rr = rOf(q.p);
-      plan.push([k ? "Level ahead " + (k + 1) : "Level ahead", "<b>" + num(q.p, d) + "</b> · " + esc(q.what) + (rr != null ? ' <span class="mu">(' + (rr >= 0 ? "+" : "") + rr.toFixed(1) + "R)</span>" : "") + ""]);
-    });
     const lp = (sg && sg.chart && sg.chart.line && sg.chart.line.t0 ? sg.chart.line : null) || x.linePts || (ocC && ocC.line && ocC.line.t0 ? ocC.line : null);
     if (!lp && !oc) loadPts(x); // no points saved yet: fetch the trade's chart quietly so they show now
     if (lp) plan.push(["Action line", ptsHtml(lp, d, x.tf)]);
