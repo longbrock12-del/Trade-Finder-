@@ -43,7 +43,20 @@ function ptsOf(s) {
   if (s.chart && pick(s.chart.safety)) o.safetyPts = pick(s.chart.safety);
   return o;
 }
+// The scheduler (cron-job.org) hangs up after 30 seconds, and Vercel may stop a function once its caller is gone.
+// So on Vercel the check answers "started" at once and does its work after, through Vercel's waitUntil (the same
+// thing @vercel/functions' waitUntil calls; it keeps the function alive up to its maxDuration, 120 s in vercel.json).
+// Anywhere else (tests, a local server) it runs before answering.
 module.exports = async function handler(req, res) {
+  const ctx = globalThis[Symbol.for("@vercel/request-context")] && globalThis[Symbol.for("@vercel/request-context")].get && globalThis[Symbol.for("@vercel/request-context")].get();
+  if (ctx && typeof ctx.waitUntil === "function" && process.env.TF_JOB !== "1") {
+    const quiet = { statusCode: 200, setHeader() {}, end() {} };
+    ctx.waitUntil(check(req, quiet).catch(() => {}));
+    return reply(res, { started: true });
+  }
+  return check(req, res);
+};
+async function check(req, res) {
   if (!S.config()) return reply(res, { ran: false, reason: "no database" });
   // Friday 5 PM to Sunday 6 PM (New York): both markets are closed, so there's nothing to scan or manage.
   if (HR.weekend(Date.now()) && process.env.TF_ALL_HOURS !== "1") return reply(res, { ran: false, reason: "weekend: markets closed" });
@@ -338,5 +351,5 @@ module.exports = async function handler(req, res) {
   } catch (e) {
     reply(res, { ran: false, error: e.message || "failed" });
   }
-};
+}
 module.exports.localGet = localGet;

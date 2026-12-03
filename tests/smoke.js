@@ -1030,6 +1030,17 @@ async function alertTests() {
     db.delete("tf:lastrun"); await invoke2("api/notify.js", "GET", monB); const a3 = asks.slice(); asks = [];
     fetcher = keepF; delete global.__hours;
     ok(a1.length === 0 && a2.some((u) => /^scan/.test(u)) && a2.some((u) => /^trades/.test(u)) && !a3.some((u) => /^scan/.test(u)) && a3.some((u) => /^trades/.test(u)), "the alert check skips scans while markets are closed, and scans stocks once per 4-hour candle", JSON.stringify([a1, a2, a3])); }
+  { // On Vercel the check answers at once and finishes in the background (the scheduler hangs up after 30 s).
+    const mon = Date.parse("2026-11-23T15:00:00Z"), SYM = Symbol.for("@vercel/request-context"), waits = [], keepCtx = globalThis[SYM], saved = global.fetch, realNow = Date.now;
+    globalThis[SYM] = { get: () => ({ waitUntil: (p) => waits.push(p) }) };
+    global.fetch = fetcher; Date.now = () => mon; process.env.KV_REST_API_URL = "https://kv.test"; process.env.KV_REST_API_TOKEN = "t"; process.env.TF_ALL_HOURS = "";
+    db.delete("tf:lastrun");
+    let r0;
+    try {
+      r0 = await new Promise((r) => { const res = { statusCode: 200, setHeader() {}, end(b) { r(JSON.parse(b)); } }; require(path.join(ROOT, "api/notify.js"))({ method: "GET", url: "/api/notify", headers: { host: "x.test" } }, res); });
+      await Promise.all(waits);
+    } finally { globalThis[SYM] = keepCtx; global.fetch = saved; Date.now = realNow; delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN; }
+    ok(r0.started === true && waits.length === 1 && db.has("tf:lastrun"), "on Vercel the alert check answers \"started\" right away and does the work after (waitUntil), so the 30-second scheduler doesn't cut it off", JSON.stringify(r0) + " waits " + waits.length); }
   { // 1. Crude: closed the day before the front contract's last trading day. 2. Stocks: earnings in 2 days -> one warning.
     const TLx = require(path.join(ROOT, "api/_trendlines.js"));
     ok(TLx.crudeDaysLeft("2026-11-19") === 1 && TLx.crudeDaysLeft("2026-11-20") === 0 && TLx.crudeDaysLeft("2026-11-23") === null, "crude: trading days left before the contract switch (Nov 2026: last day Nov 20)");
