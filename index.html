@@ -641,7 +641,7 @@ function card(m, s) {
   const plan = [];
   if (open) {
     // Stop Loss: the trailing stop's price (it trails the safety line, 0.25 ATR past it).
-    plan.push(["Stop Loss", "a " + (s.tf || "4H") + " candle hits <b>" + num(s.stop, d) + "</b>"]);
+    plan.push(["Stop Loss", "a " + (s.tf || "4H") + " candle hits <b>" + num(s.stop, d) + "</b> <b>OR</b> a " + (s.tf || "4H") + " candle closes through the safety line before price reaches <b>" + num(s.stop, d) + "</b>"]);
   }
   const warns = (s.liveThrough ? '<div class="note warn">Price is through the safety line on the candle that\'s still forming. If it closes there, the trade is over.</div>' : "") +
     (s.mixed ? '<div class="note warn">Mixed signal: another line on this market says the opposite on the same candle. Be careful here.</div>' : "");
@@ -913,7 +913,7 @@ function openTrades() {
     const sp = (sg && sg.chart && sg.chart.safety && sg.chart.safety.t0 ? sg.chart.safety : null) || x.safetyPts || (ocC && ocC.safety && ocC.safety.t0 ? ocC.safety : null);
     // Exit plan in one box, a labelled row each (the same look as the callout cards).
     const plan = [];
-    if (stop != null) plan.push(["Stop Loss", "a 4H candle hits <b>" + num(stop, d) + "</b>"]); // the trailing stop, 0.25 ATR past the safety line
+    if (stop != null) plan.push(["Stop Loss", "a 4H candle hits <b>" + num(stop, d) + "</b> <b>OR</b> a 4H candle closes through the safety line before price reaches <b>" + num(stop, d) + "</b>"]); // the trailing stop, 0.25 ATR past the safety line
     const lp = (sg && sg.chart && sg.chart.line && sg.chart.line.t0 ? sg.chart.line : null) || x.linePts || (ocC && ocC.line && ocC.line.t0 ? ocC.line : null);
     if (!lp && !oc) loadPts(x); // no points saved yet: fetch the trade's chart quietly so they show now
     if (lp) plan.push(["Action line", ptsHtml(lp, d, x.tf)]);
