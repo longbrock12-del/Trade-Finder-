@@ -379,9 +379,16 @@ function levelMarks(levels, Y, x0, x1, lo, hi) {
 // A tap on the chart: solid dot = the wick reached the line; hollow dashed ring = a near miss (came close, stopped short).
 const tapMark = (x, y, col, near) => near ? '<circle cx="' + x + '" cy="' + y + '" r="4.5" fill="none" stroke="' + col + '" stroke-width="1.6" stroke-dasharray="2 2"/>'
   : '<circle cx="' + x + '" cy="' + y + '" r="4" fill="' + col + '" stroke="var(--card)" stroke-width="1.5"/>';
-// Take Profit row: her other exit, the bigger-timeframe trendline or S/R level ahead (whichever price reaches first).
-function tpText(t, dir, d) {
-  return "price reaches <b>" + num(t.price, d) + "</b>" + (t.r != null ? " (" + signR(t.r) + ")" : "") + " · " + (t.tf === "S/R" ? "the " + (dir === "long" ? "resistance" : "support") + " level ahead" + (t.touches ? " (turned " + t.touches + "×)" : "") : "the " + esc(t.tf) + " trendline ahead (moves with the line)");
+// Her take-profits, one row each (the trade closes at whichever price reaches first; the Stop Loss is exit 1.0):
+// Take Profit 2.0 = the higher-timeframe trendline ahead (from the top-down, on the 4H chart), 3.0 = the S/R level ahead.
+// Older saved targets only hold the nearer one: tf "S/R" is the level, anything else the line.
+function tpRows(t, dir, d) {
+  if (!t) return [];
+  const ln = t.line !== undefined ? t.line : t.tf !== "S/R" && t.price != null ? t : null, sr = t.sr !== undefined ? t.sr : t.tf === "S/R" ? t : null, rows = [];
+  const pr = (q) => "price reaches <b>" + num(q.price, d) + "</b>" + (q.r != null ? " (" + signR(q.r) + ")" : "");
+  if (ln && ln.price != null) rows.push(["Take Profit 2.0", pr(ln) + " · the higher timeframe trendline ahead (moves with the line)"]);
+  if (sr && sr.price != null) rows.push(["Take Profit 3.0", pr(sr) + " · the " + (dir === "long" ? "resistance" : "support") + " level ahead" + (sr.touches ? " (turned " + sr.touches + "×)" : "")]);
+  return rows;
 }
 // One small line under each chart: which of her setups this market takes, and how trades exit.
 function stratNote(m) {
@@ -646,7 +653,7 @@ function card(m, s) {
   if (open) {
     // Stop Loss: the trailing stop's price (it trails the safety line, 0.25 ATR past it).
     plan.push(["Stop Loss", "a " + (s.tf || "4H") + " candle hits <b>" + num(s.stop, d) + "</b> <b>OR</b> a " + (s.tf || "4H") + " candle closes through the safety line before price reaches <b>" + num(s.stop, d) + "</b>"]);
-    if (s.target) plan.push(["Take Profit", tpText(s.target, s.dir, d)]);
+    plan.push(...tpRows(s.target, s.dir, d));
   }
   const warns = (s.liveThrough ? '<div class="note warn">Price is through the safety line on the candle that\'s still forming. If it closes there, the trade is over.</div>' : "") +
     (s.mixed ? '<div class="note warn">Mixed signal: another line on this market says the opposite on the same candle. Be careful here.</div>' : "");
@@ -919,7 +926,7 @@ function openTrades() {
     // Exit plan in one box, a labelled row each (the same look as the callout cards).
     const plan = [];
     if (stop != null) plan.push(["Stop Loss", "a 4H candle hits <b>" + num(stop, d) + "</b> <b>OR</b> a 4H candle closes through the safety line before price reaches <b>" + num(stop, d) + "</b>"]);
-    if (tg && tg.price != null) plan.push(["Take Profit", tpText(tg, x.dir, d)]); // the trailing stop, 0.25 ATR past the safety line
+    plan.push(...tpRows(tg, x.dir, d)); // the trailing stop, 0.25 ATR past the safety line
     const lp = (sg && sg.chart && sg.chart.line && sg.chart.line.t0 ? sg.chart.line : null) || x.linePts || (ocC && ocC.line && ocC.line.t0 ? ocC.line : null);
     if (!lp && !oc) loadPts(x); // no points saved yet: fetch the trade's chart quietly so they show now
     if (lp) plan.push(["Action line", ptsHtml(lp, d, x.tf)]);
@@ -1111,7 +1118,7 @@ function renderRules() {
     "<li><b>Safety line and stop</b>" + A + ": the safety line is the newest line of the other color. The stop order goes <b>just past</b> it, never on it. If the safety line is far away, it's a high-risk setup: skip it (Trade Finder doesn't call those out).</li>" +
     "<li><b>Position size</b>" + A + " once you enter your account size below: risk <b>1–2%</b> of your account per trade. Use micros if a mini is too big. Results across the site are shown as % of your account at 1% risk per trade (at 2%, double them).</li>" +
     "<li><b>Manage the trade</b>" + A + ": trail the stop along the safety line each time price makes a new swing. Some brokers do this for you, others need it done by hand. With alerts on, your phone gets <b>Move stop</b> when the stop trails to a new level.</li>" +
-    "<li><b>Exit</b>" + A + ": a candle <b>closes</b> through the safety line (a quick poke isn't enough), or the stop order is hit. The stop order sits 0.25 ATR past the safety line and trails with it. <b>Take profit</b> (her other exit): the next bigger-timeframe (Daily, Weekly or Monthly) trendline or a support/resistance level price turned at 4+ times (at least half the risk past the entry), whichever price reaches first. It's the Take Profit row on each trade. With alerts on, your phone gets <b>Exit</b> with the result when the trade ends.</li>" +
+    "<li><b>Exit</b>" + A + ": a candle <b>closes</b> through the safety line (a quick poke isn't enough), or the stop order is hit. The stop order sits 0.25 ATR past the safety line and trails with it. <b>Take profit</b> (her other exit): the next bigger-timeframe (Daily, Weekly or Monthly) trendline or a support/resistance level price turned at 4+ times (at least half the risk past the entry), whichever price reaches first. On each trade: <b>Take Profit 2.0</b> is the higher timeframe trendline (the longer lines from the top-down, on the 4H chart) and <b>Take Profit 3.0</b> is the support/resistance level. With alerts on, your phone gets <b>Exit</b> with the result when the trade ends.</li>" +
     "<li><b>Grade it</b>" + A + " (her checklist): 3+ taps, 6+ candles apart, under 45° with 3 months on screen, 3+ weeks from first tap to the break. A+ = all 4. Your filter: at least 3 of 4, always with 3+ taps, and at least 1 week of history (her playbook minimum). A tap only counts if the line <b>held</b>: the next 2 candles didn't close through it. A touch that the break starts from right away is part of the break, not a tap. The badge shows how many taps were <b>real touches</b>: green <b>3 real touches ✓</b> = lines she'd count; amber <b>2 touches + 1 near</b> = one tap only came close. On charts, solid dots are touches and hollow rings near misses.</li>" +
     "<li><b>Check the cautions</b>" + Y + " before you get in. Cards show what's coming, on one line, and how much it usually moves the market: <b>⚠ Big</b> (CPI, the Fed, jobs, a stock's earnings, the crude oil report on crude) or <b>⚠ Moderate</b> (smaller US releases). Big news can blow straight through a trendline, so think twice about entering right before it.</li>" +
     "<li><b>Redraw daily</b>" + A + ": after price breaks a line, move point B to the new high or low so nothing pokes through. Trade Finder redraws every scan.</li>" +

@@ -451,7 +451,11 @@ function callout(s, e, last, live, px) {
     // The live target: the nearer of the bigger-timeframe line (as it stands now) and the S/R level.
     target: (htf || srP != null) && out.status === "open" && !far ? (() => {
       const lineV = htf ? val(htf, s.x0 + last + 1) : null, useSr = srP != null && (lineV == null || (e.long ? srP < lineV : srP > lineV)), p = useSr ? srP : lineV;
-      return { price: px(p), tf: useSr ? "S/R" : tfOfLine(htf, tf), ...(useSr ? { touches: srN } : {}), r: r2(((e.long ? 1 : -1) * (p - ent)) / risk, 1) };
+      const rOf = (q) => r2(((e.long ? 1 : -1) * (q - ent)) / risk, 1);
+      // Both of her take-profits, each on its own (the trade closes at whichever price reaches first):
+      // line = the higher-timeframe trendline (Take Profit 2.0), sr = the support/resistance level (Take Profit 3.0).
+      return { price: px(p), tf: useSr ? "S/R" : tfOfLine(htf, tf), ...(useSr ? { touches: srN } : {}), r: rOf(p),
+        line: lineV != null ? { price: px(lineV), r: rOf(lineV) } : null, sr: srP != null ? { price: px(srP), touches: srN, r: rOf(srP) } : null };
     })() : null,
     entryT: b[from].e, exitT: out.at == null ? null : b[out.at].e, exitCandle: out.at == null ? null : b[out.at].t, /* when the exit candle opened */ entryRaw: ent, riskRaw: risk, exitTo,
     status: far ? "too-far" : out.status, closedAt: out.at, exitPx: px(out.px), exitR: out.px == null ? null : r2((sign * (out.px - ent)) / risk, 2),
