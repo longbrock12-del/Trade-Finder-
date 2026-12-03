@@ -99,7 +99,7 @@ async function handler(req, res) {
   const testMode = !!(rules || yr != null || futTest || split || listOn), list = futTest ? FUT_TEST : UNIVERSE, hourRange = testMode ? range : "6mo";
   // The live scan: kept in the database too (15 minutes while the market is open, 3 hours when it's closed),
   // so page loads and deploys don't rescan 110 stocks.
-  const liveKey = testMode ? null : "tf:cache:scan:" + tfs.join(",") + ":" + (HRS.stocksOpen() ? "open" : "closed"); // the hourly GitHub job refreshes it
+  const liveKey = testMode ? null : "tf:cache:scan2:" + tfs.join(",") + ":" + (HRS.stocksOpen() ? "open" : "closed"); // the hourly GitHub job refreshes it (scan2: saved scans from before Take Profit 2.0/3.0 are skipped)
   // While closed, the result stays good until the next open (overnight, or Friday close to Monday).
   // Saved by the hourly GitHub job (TF_JOB): kept 65 minutes, until its next run, so page loads never rescan on Vercel.
   const job = process.env.TF_JOB === "1", keepFor = HRS.stocksOpen() ? (job ? 3900 : 900) : HRS.secsToOpen(HRS.stocksOpen);
