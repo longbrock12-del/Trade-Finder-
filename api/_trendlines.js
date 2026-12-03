@@ -445,7 +445,7 @@ function callout(s, e, last, live, px) {
   }
   const far = risk > FAR_ATR * s.A[from];
   const sign = e.long ? 1 : -1;
-  const tp = out.status === "open" && mode === "tp" ? takeProfit(s, e.long, live, ent, last) : null; // tests only: her exit has no take-profit
+  const tp = out.status === "open" && mode === "tp" ? takeProfit(s, e.long, live, ent, last) : null; // tests only
   return { ...c, from, stop0: px(stop0), risk: px(risk), stop: px(out.stop), line: px(out.line), exitHow: out.how || null, safety: out.safety || sl,
     tp: tp && { price: px(tp.price), touches: tp.touches, r: r2(((e.long ? 1 : -1) * (tp.price - ent)) / risk, 1) },
     // The live target: the nearer of the bigger-timeframe line (as it stands now) and the S/R level.
@@ -604,8 +604,10 @@ function record(hist, w = {}) {
 // Target lines are real trendlines only (swing point to swing point, 6+ candles). 2 years: +22.5% on the three futures.
 // srMin 0.5: an S/R level only counts as a target if it's at least half the risk past the entry (not a level a few
 // cents away, like BAC's 49.26 support 19 cents under a 49.45 short).
-// Her exits only: trail the safety line (stop 0.25 ATR past it) and close when a candle closes through it. No take-profit target.
-const FUTURE_RULES = { trend: "bounce", once: false, setups: null, exit: null, srMin: 0.5 };
+// Her exits (her "How To Exit Trendline Trades" video): ride the safety line (stop 0.25 ATR past it, trailing; out when a
+// candle closes through it), and take profit at a bigger-timeframe trendline or a support/resistance level, whichever
+// price reaches first. 2 years, 6 futures + 10 stocks: futures +51.1R (52% wins), stocks +3.6R (47% wins).
+const FUTURE_RULES = { trend: "bounce", once: false, setups: null, exit: "htfsr", srMin: 0.5 };
 // Stocks: exactly her strategy, the same as gold and copper (all three setups, bounces with the trend; exits at the
 // trailing stop / safety line, an S/R level or a bigger-timeframe line). One set of rules for everything; tweaks
 // get tested from here.
